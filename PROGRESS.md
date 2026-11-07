@@ -18,6 +18,8 @@
   - Dynamic binary clinical PDF route handler generating authentic `%PDF-1.4` streams (`src/app/api/documents/[id]/view/route.ts`).
   - Full-stack Docker containerization (`Dockerfile`, `docker-compose.yml`, `docker-entrypoint.sh`, `.dockerignore`) orchestrating PostgreSQL 16 and Next.js 15.
   - PostgreSQL repository layer (`src/lib/db/claims.ts`) & database connectivity check (`src/app/actions/db-status.ts`) with silent live mode and explicit offline warning banner in `Navbar.tsx`.
+  - Unified Storage Adapter (`src/lib/storage/index.ts`) supporting zero-credential local Docker volumes (`docdata`) and production AWS S3 (`ap-south-1`).
+  - Elimination of state drift via co-located Docker volumes (`pgdata` + `docdata`) sharing simultaneous create/destroy lifecycles.
 - **High-Density Clinical UI Screens**:
   - Installed skills: `ui-ux-designer`, `tailwind-design-system`, `react-modernization`.
   - Root layout, design tokens, Inter typography, Sonner micro-toasts (`src/app/globals.css`, `layout.tsx`).
@@ -33,7 +35,7 @@
 - **Multi-Tier Memory & Documentation**:
   - Rules & Conventions: `.agent/rules.md` and `CLAUDE.md`.
   - Active Progress Tracker: `PROGRESS.md`.
-  - Architecture Decision Records: `docs/adr/0001` through `0006`.
+  - Architecture Decision Records: `docs/adr/0001` through `0007`.
   - Production `README.md` with system diagrams, benchmark cases, and test evidence.
 - **Git Repository & Remote Synchronization**:
   - 17 atomic, sequential commits pushed to remote GitHub repository at `https://github.com/Harshit2546/hospital_tpa_system` on branch `main`.

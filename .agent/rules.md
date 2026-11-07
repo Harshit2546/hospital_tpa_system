@@ -9,10 +9,15 @@
 3. **Server-Owned Time**: SLA deadlines are stored in UTC on the server and displayed in IST. The browser only renders `(due - now)`.
 4. **Optimistic Concurrency & Leases**: 15-minute lease with 60s heartbeat for UX presence + atomic version increment fencing (`UPDATE ... WHERE id=? AND version=?`) returning HTTP 409 on stale collision.
 5. **Zero-External-CDN Document Viewing**: Medical records and PDFs must be rendered using local Blob URLs or internal route handlers (`/api/documents/[id]/view`) with native browser iframe embedding. Never leak patient buffers or medical scans to third-party viewer SaaS or external CDNs.
+6. **Docker-First Service Execution**: All backend services (PostgreSQL 16) and the application runner are containerized via `docker-compose.yml`. Single command `docker compose up --build` handles database healthcheck, schema push, seed execution, and port 3000 binding.
+7. **Database Health Observability**: When PostgreSQL is live, the UI remains clean, professional, and undisturbed (no badges). When PostgreSQL is down or unreachable, an immediate persistent warning banner must be rendered with an action to retry connection.
+8. **Unified Storage Adapter & Drift Elimination**: Document storage uses `src/lib/storage/index.ts`. In Docker and local evaluation, `STORAGE_DRIVER=local` mounts `docdata:/app/uploads/documents` co-located with `pgdata`, requiring zero AWS credentials and ensuring 100% synchronized volume lifecycles without database-file drift.
 
 ## Build, Test & Lint Commands
 - Run unit tests: `npm test` (Vitest, target: 100% passing)
 - Run dev server: `npm run dev` (Port 3000 / 3001)
+- Run full Docker stack: `docker compose up --build`
+- Run background Postgres database only: `docker compose up -d postgres`
 - Verify production build: `npm run build`
 - Generate Prisma client: `npx prisma generate`
 

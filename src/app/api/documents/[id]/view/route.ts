@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { INITIAL_CLAIMS } from "@/lib/mock-data";
+import { storage } from "@/lib/storage";
 
 function escapePdf(text: string): string {
   return text.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
@@ -105,6 +106,33 @@ export async function GET(
 ) {
   const { id } = await params;
 
+  // 1. Check if an authentic uploaded file exists in the Storage Provider
+  try {
+    const keys = await storage.listKeys();
+    const matchedKey = keys.find(
+      (k) => k === id || k.startsWith(`${id}_`) || k.startsWith(`${id}.`)
+    );
+
+    if (matchedKey) {
+      const { buffer, mimeType } = await storage.get(matchedKey);
+      const originalFileName = matchedKey.includes("_")
+        ? matchedKey.substring(matchedKey.indexOf("_") + 1)
+        : matchedKey;
+
+      return new NextResponse(new Uint8Array(buffer), {
+        status: 200,
+        headers: {
+          "Content-Type": mimeType,
+          "Content-Disposition": `inline; filename="${originalFileName}"`,
+          "Cache-Control": "public, max-age=3600",
+        },
+      });
+    }
+  } catch (err) {
+    console.warn("Storage provider read exception:", err);
+  }
+
+  // 2. Fallback for pre-seeded mock records without physical files on disk
   let foundDoc = null;
   let foundClaim = null;
 

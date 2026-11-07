@@ -39,10 +39,16 @@ services:
       NODE_ENV: "production"
       PORT: "3000"
       SESSION_SECRET: "hospital-tpa-cashless-claims-os-secure-secret-key-32ch"
+      STORAGE_DRIVER: "local"
+      STORAGE_PATH: "/app/uploads/documents"
+    volumes:
+      - docdata:/app/uploads/documents
     depends_on:
       postgres:
         condition: service_healthy
 
 volumes:
   pgdata:
+    driver: local
+  docdata:
     driver: local

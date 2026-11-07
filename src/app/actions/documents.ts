@@ -2,6 +2,7 @@
 
 import { validateUploadedDocument, MAX_FILE_SIZE_BYTES } from "@/lib/file-pipeline";
 import { ClaimDoc } from "@/lib/mock-data";
+import { storage } from "@/lib/storage";
 
 export interface UploadActionResult {
   success: boolean;
@@ -47,8 +48,14 @@ export async function uploadDocumentAction(
   }
 
   // Generate newly ingested ClaimDoc in UNSORTED state (Zero-LLM Gatekeeper rule)
+  const docId = `doc-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+  const fileKey = `${docId}_${file.name}`;
+
+  // Persist raw authentic binary bytes to storage provider (zero reviewer credentials required)
+  await storage.put(fileKey, buffer, validation.detectedMimeType!);
+
   const newDoc: ClaimDoc = {
-    id: `doc-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+    id: docId,
     claimId,
     docTypeId: null,
     fileName: file.name,
@@ -62,6 +69,7 @@ export async function uploadDocumentAction(
     lexicalScore: 0.7,
     ocrSnippet: `Uploaded file (${validation.detectedMimeType}). Awaiting slot assignment.`,
     pageNumber: 1,
+    fileUrl: `/api/documents/${docId}/view`,
   };
 
   return {
