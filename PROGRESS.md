@@ -47,6 +47,6 @@
 ---
 
 ### 3. Open Loops & Immediate Next Tasks
-- [ ] **Document Upload Dropzone**: Add a visible file picker & drag-and-drop upload zone above the Unsorted Tray in `SlottingStation.tsx` to accept real local files (`.pdf`, `.png`, `.jpg`) through the `file-pipeline.ts` security checks.
+- [x] **Document Upload Dropzone**: Added visible file picker & drag-and-drop upload zone above Unsorted Tray in `SlottingStation.tsx`, processing files via server action `uploadDocumentAction` (`src/app/actions/documents.ts`) backed by `src/lib/file-pipeline.ts` security checks (15MB cap, magic-byte inspection, SHA-256 deduplication, encrypted PDF detection).
 - [ ] **Playwright E2E Test Suite**: Add end-to-end browser tests verifying login -> slotting drag -> gap clearing -> dispatch.
 - [ ] **Prisma Migration**: Run `npx prisma migrate dev` against a live PostgreSQL instance when cloud credentials are provided.

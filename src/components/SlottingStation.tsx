@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   GripVertical,
   UploadCloud,
+  Loader2,
   Sparkles,
   Clock,
   ShieldCheck,
@@ -24,6 +25,7 @@ import {
 import { toast } from "sonner";
 import confetti from "canvas-confetti";
 import { ClaimDoc } from "@/lib/mock-data";
+import { uploadDocumentAction } from "@/app/actions/documents";
 
 interface SlottingStationProps {
   claimId: string;
@@ -215,6 +217,163 @@ function DroppableSlot({
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+function DocumentUploadDropzone({
+  claimId,
+  existingSha256InClaim,
+  onDocumentUploaded,
+}: {
+  claimId: string;
+  existingSha256InClaim: string[];
+  onDocumentUploaded: (doc: ClaimDoc) => void;
+}) {
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const processFiles = async (files: FileList | File[]) => {
+    if (!files || files.length === 0) return;
+    setIsUploading(true);
+
+    const fileArray = Array.from(files);
+
+    for (const file of fileArray) {
+      const formData = new FormData();
+      formData.append("file", file);
+
+      try {
+        const result = await uploadDocumentAction(
+          claimId,
+          existingSha256InClaim,
+          formData
+        );
+
+        if (result.success && result.document) {
+          onDocumentUploaded(result.document);
+          const shaPrefix = result.document.sha256
+            ? result.document.sha256.substring(0, 8)
+            : "verified";
+          toast.success(`Ingested: ${file.name}`, {
+            description: `Validated via file-pipeline. SHA-256: ${shaPrefix}...`,
+          });
+        } else {
+          if (result.needsPassword) {
+            toast.error("Password-Protected PDF", {
+              description: `${file.name}: ${result.error}`,
+            });
+          } else if (result.statusCode === 409) {
+            toast.warning("Duplicate File", {
+              description: `${file.name}: ${result.error}`,
+            });
+          } else if (result.statusCode === 413) {
+            toast.error("File Too Large (>15MB)", {
+              description: `${file.name}: ${result.error}`,
+            });
+          } else if (result.statusCode === 415) {
+            toast.error("Unsupported File Type", {
+              description: `${file.name}: ${result.error}`,
+            });
+          } else {
+            toast.error("Upload Failed", {
+              description: `${file.name}: ${result.error || "Validation error"}`,
+            });
+          }
+        }
+      } catch (err: any) {
+        toast.error("Upload Error", {
+          description: `Failed to upload ${file.name}: ${err?.message || "Unknown error"}`,
+        });
+      }
+    }
+
+    setIsUploading(false);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragOver(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      processFiles(e.dataTransfer.files);
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragOver(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragOver(false);
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      processFiles(e.target.files);
+    }
+  };
+
+  return (
+    <div
+      onDrop={handleDrop}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onClick={() => fileInputRef.current?.click()}
+      className={`relative cursor-pointer rounded-lg border-2 border-dashed p-3.5 transition-all text-center select-none ${
+        isDragOver
+          ? "border-blue-500 bg-blue-50/80 ring-2 ring-blue-200 shadow-md"
+          : isUploading
+          ? "border-slate-300 bg-slate-50 opacity-75 cursor-wait"
+          : "border-slate-300 bg-white hover:border-blue-400 hover:bg-slate-50/60 shadow-sm"
+      }`}
+    >
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+        onChange={handleFileChange}
+        className="hidden"
+        disabled={isUploading}
+      />
+
+      <div className="flex flex-col items-center justify-center space-y-1">
+        {isUploading ? (
+          <>
+            <Loader2 className="w-5 h-5 text-blue-600 animate-spin" />
+            <div className="text-xs font-semibold text-slate-800">
+              Validating through file-pipeline...
+            </div>
+            <div className="text-[10px] text-slate-500 font-mono">
+              Inspecting magic bytes & SHA-256 hash
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="p-1.5 rounded-full bg-blue-50 text-blue-600 mb-0.5">
+              <UploadCloud className="w-4 h-4" />
+            </div>
+            <div>
+              <span className="text-xs font-bold text-slate-800 hover:text-blue-600">
+                Upload New Document
+              </span>{" "}
+              <span className="text-xs text-slate-500">or drop here</span>
+            </div>
+            <p className="text-[10px] text-slate-400 font-mono">
+              PDF, PNG, JPG up to 15MB · Auto-deduplicated
+            </p>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -427,7 +586,18 @@ export function SlottingStation({
 
         {/* 2-Column Desk Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-5">
+          <div className="lg:col-span-5 space-y-3.5">
+            <DocumentUploadDropzone
+              claimId={claimId}
+              existingSha256InClaim={
+                documents
+                  .map((d) => d.sha256)
+                  .filter((hash): hash is string => typeof hash === "string")
+              }
+              onDocumentUploaded={(newDoc) => {
+                setDocuments((prev) => [newDoc, ...prev]);
+              }}
+            />
             <UnsortedTray
               documents={unsortedDocs}
               filterMode={filterMode}
