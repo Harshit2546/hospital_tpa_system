@@ -3,6 +3,7 @@
 import { validateUploadedDocument, MAX_FILE_SIZE_BYTES } from "@/lib/file-pipeline";
 import { ClaimDoc } from "@/lib/mock-data";
 import { storage } from "@/lib/storage";
+import { extractClinicalDocument } from "@/engine/extraction/vision-extractor";
 
 export interface UploadActionResult {
   success: boolean;
@@ -54,20 +55,28 @@ export async function uploadDocumentAction(
   // Persist raw authentic binary bytes to storage provider (zero reviewer credentials required)
   await storage.put(fileKey, buffer, validation.detectedMimeType!);
 
+  // Execute universal multimodal perception (Local vLLM / Ollama or Cloud with fallback)
+  const extraction = await extractClinicalDocument({
+    fileName: file.name,
+    buffer,
+    mimeType: validation.detectedMimeType!,
+  });
+
   const newDoc: ClaimDoc = {
     id: docId,
     claimId,
-    docTypeId: null,
+    docTypeId: extraction.suggestedDocTypeId,
     fileName: file.name,
     fileSize: file.size,
     mimeType: validation.detectedMimeType!,
     sha256: validation.sha256!,
-    documentDate: new Date().toISOString(),
-    slotState: "UNSORTED",
-    compositeConfidence: 0.7, // Baseline manual upload confidence
-    modelConfidence: 0.7,
-    lexicalScore: 0.7,
-    ocrSnippet: `Uploaded file (${validation.detectedMimeType}). Awaiting slot assignment.`,
+    documentDate: extraction.extractedFields.documentDate || new Date().toISOString(),
+    slotState: extraction.suggestedDocTypeId ? "AI_SUGGESTED" : "UNSORTED",
+    compositeConfidence: extraction.compositeConfidence,
+    modelConfidence: extraction.modelConfidence,
+    lexicalScore: extraction.lexicalScore,
+    patientMismatch: extraction.patientMismatch,
+    ocrSnippet: extraction.ocrSnippet,
     pageNumber: 1,
     fileUrl: `/api/documents/${docId}/view`,
   };

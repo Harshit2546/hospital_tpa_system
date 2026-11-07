@@ -1,13 +1,13 @@
 # Project Progress & Active State
 
-## Current Status: Core OS Built, Tested (36/36) & Synced to GitHub · Ready for Enhancement
+## Current Status: Core OS Built, Multimodal Perception Integrated, Tested (43/43) & Containerized · Synced to GitHub
 
 ### 1. What Was Completed in This Session
 - **Full-Stack Architecture Selection**: Unified Next.js 15 (App Router, React 19, TypeScript, Prisma, Tailwind CSS, Vitest) chosen over Spring Boot + React for 9-person desk scale, shared in-memory rule engine, and DPDP India hosting simplicity.
 - **Deterministic Rules & Gap Engine**:
   - 4-tier scope inheritance resolver (`src/engine/rules.ts`): P1 (Payer+Procedure) > P2 (Payer) > P3 (Procedure) > P4 (Global) with NOT_REQUIRED overrides.
   - Deterministic gap engine (`src/engine/gaps.ts`): checks cardinality (`minCount`), recency windows (`maxAgeHours`, e.g. Dengue 24h platelet cutoff), and flags `PATIENT_MISMATCH`.
-  - 36/36 unit tests passing in Vitest (`npm test`) in <350ms.
+  - 43/43 unit tests passing in Vitest (`npm test`) in <850ms across 8 test suites.
 - **Security, Concurrency & Guardrail Engines**:
   - Zero-LLM server dispatch gatekeeper + SHA-256 `RuleSnapshot` freezing (`src/engine/dispatch.ts`).
   - 15-minute soft lease with 60s heartbeat paired with optimistic version fencing tokens (`UPDATE ... WHERE version=?` -> HTTP 409) (`src/lib/concurrency.ts`).
@@ -20,10 +20,15 @@
   - PostgreSQL repository layer (`src/lib/db/claims.ts`) & database connectivity check (`src/app/actions/db-status.ts`) with silent live mode and explicit offline warning banner in `Navbar.tsx`.
   - Unified Storage Adapter (`src/lib/storage/index.ts`) supporting zero-credential local Docker volumes (`docdata`) and production AWS S3 (`ap-south-1`).
   - Elimination of state drift via co-located Docker volumes (`pgdata` + `docdata`) sharing simultaneous create/destroy lifecycles.
+- **Universal Multimodal Perception & AI Extraction**:
+  - Universal OpenAI protocol client (`src/lib/ai/client.ts`) compatible with local vLLM, Ollama, LiteLLM, or cloud vision endpoints (Gemini, OpenAI, Groq) via standard `AI_BASE_URL`, `AI_API_KEY`, and `AI_MODEL`.
+  - Hybrid clinical vision extractor (`src/engine/extraction/vision-extractor.ts`) executing multimodal analysis with automatic deterministic keyword fallback and composite confidence scoring.
+  - Real-time document ingestion integration in `src/app/actions/documents.ts`.
+  - Comprehensive unit test suite (`src/engine/extraction/__tests__/vision-extractor.test.ts`).
 - **High-Density Clinical UI Screens**:
   - Installed skills: `ui-ux-designer`, `tailwind-design-system`, `react-modernization`.
   - Root layout, design tokens, Inter typography, Sonner micro-toasts (`src/app/globals.css`, `layout.tsx`).
-  - Operations Navbar with live IST clock and Executive/Desk Head role toggle (`src/components/Navbar.tsx`).
+  - Operations Navbar with live IST clock, database connectivity indicator, and Executive/Desk Head role toggle (`src/components/Navbar.tsx`).
   - Screen 1: Claims Operations Hub with financial telemetry cards (₹1,36,000 prevented) (`src/app/claims/page.tsx`).
   - Screen 2 & 3: Interactive Slotting Station with `@dnd-kit` drag-and-drop & pre-auth field verification (`src/components/SlottingStation.tsx`, `src/app/claims/[id]/docs/page.tsx`).
   - Feature: Visible Document Upload Dropzone & File Picker with real-time security validation and instant state addition.
@@ -35,10 +40,9 @@
 - **Multi-Tier Memory & Documentation**:
   - Rules & Conventions: `.agent/rules.md` and `CLAUDE.md`.
   - Active Progress Tracker: `PROGRESS.md`.
-  - Architecture Decision Records: `docs/adr/0001` through `0007`.
+  - Reviewer & Deployment Guide: `deployment.md`.
+  - Architecture Decision Records: `docs/adr/0001` through `0008`.
   - Production `README.md` with system diagrams, benchmark cases, and test evidence.
-- **Git Repository & Remote Synchronization**:
-  - 17 atomic, sequential commits pushed to remote GitHub repository at `https://github.com/Harshit2546/hospital_tpa_system` on branch `main`.
 
 ---
 
@@ -51,10 +55,13 @@
    - *Discarded because*: `next/font/google` failed with `getaddrinfo ENOTFOUND` in isolated/offline build environments. Replaced with zero-dependency system font stack in `globals.css`.
 4. **Three-Factor Confidence Token Probabilities**:
    - *Discarded because*: Commercial vision APIs do not consistently expose raw token log-probabilities. Replaced with an honest two-factor formula: $(0.6 \times \text{model\_conf}) + (0.4 \times \text{lexical\_keyword\_score})$.
+5. **Vendor-Specific AI Client SDKs (Bespoke Adapters)**:
+   - *Discarded because*: Vendor-specific SDKs (e.g., Bedrock, Vertex AI, Anthropic) cause dependency bloat and vendor lock-in. Replaced with the universal OpenAI Chat Completions protocol (`/v1/chat/completions`) supported across both local engines (Ollama, vLLM, LiteLLM) and cloud vision endpoints.
 
 ---
 
 ### 3. Open Loops & Immediate Next Tasks
-- [x] **Document Upload Dropzone**: Added visible file picker & drag-and-drop upload zone above Unsorted Tray in `SlottingStation.tsx`, processing files via server action `uploadDocumentAction` (`src/app/actions/documents.ts`) backed by `src/lib/file-pipeline.ts` security checks (15MB cap, magic-byte inspection, SHA-256 deduplication, encrypted PDF detection).
+- [x] **Universal Multimodal Perception Engine**: Integrated OpenAI protocol vision client with deterministic keyword fallback and composite confidence calculation.
+- [x] **Reviewer Deployment Guide**: Created `deployment.md` with zero-friction local Docker and bare-metal evaluation procedures.
 - [ ] **Playwright E2E Test Suite**: Add end-to-end browser tests verifying login -> slotting drag -> gap clearing -> dispatch.
 - [ ] **Prisma Migration**: Run `npx prisma migrate dev` against a live PostgreSQL instance when cloud credentials are provided.
