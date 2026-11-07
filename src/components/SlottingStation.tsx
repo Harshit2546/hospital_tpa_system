@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   Check,
   Eye,
+  Filter,
 } from "lucide-react";
 import { toast } from "sonner";
 import confetti from "canvas-confetti";
@@ -65,6 +66,8 @@ function DraggableDocCard({
       className={`group relative bg-white border rounded-lg p-3 shadow-sm transition-all select-none ${
         isDragging
           ? "opacity-50 ring-2 ring-blue-500 shadow-lg rotate-1"
+          : doc.slotState !== "CONFIRMED"
+          ? "border-amber-200 bg-amber-50/20 hover:border-amber-300"
           : "border-slate-200 hover:border-slate-300 hover:shadow"
       }`}
     >
@@ -121,10 +124,10 @@ function DraggableDocCard({
         {doc.slotState !== "CONFIRMED" ? (
           <button
             onClick={() => onConfirm?.(doc.id)}
-            className="inline-flex items-center space-x-1 px-2 py-0.5 rounded text-blue-700 bg-blue-50 hover:bg-blue-100 font-medium transition-colors"
+            className="inline-flex items-center space-x-1 px-2.5 py-1 rounded text-white bg-blue-600 hover:bg-blue-700 font-semibold shadow-sm transition-colors text-xs"
           >
-            <Check className="w-3 h-3" />
-            <span>Confirm Slot</span>
+            <Check className="w-3.5 h-3.5" />
+            <span>Confirm Document</span>
           </button>
         ) : (
           <span className="inline-flex items-center text-emerald-600 font-medium">
@@ -140,10 +143,12 @@ function DraggableDocCard({
 function DroppableSlot({
   slot,
   documents,
+  filterMode,
   onConfirmDoc,
 }: {
   slot: { docTypeId: string; label: string; minCount: number; maxAgeHours?: number | null };
   documents: ClaimDoc[];
+  filterMode: "ALL" | "UNCONFIRMED_ONLY";
   onConfirmDoc: (docId: string) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({
@@ -153,6 +158,11 @@ function DroppableSlot({
 
   const confirmedDocs = documents.filter((d) => d.slotState === "CONFIRMED");
   const isSatisfied = confirmedDocs.length >= slot.minCount;
+
+  const visibleDocs =
+    filterMode === "UNCONFIRMED_ONLY"
+      ? documents.filter((d) => d.slotState !== "CONFIRMED")
+      : documents;
 
   return (
     <div
@@ -184,14 +194,23 @@ function DroppableSlot({
         </div>
       </div>
 
-      {documents.length === 0 ? (
-        <div className="py-6 text-center text-xs text-slate-400">
-          <UploadCloud className="w-6 h-6 mx-auto mb-1 text-slate-300" />
-          <span>Drop file here to satisfy rule</span>
+      {visibleDocs.length === 0 ? (
+        <div className="py-4 text-center text-xs text-slate-400">
+          {filterMode === "UNCONFIRMED_ONLY" && documents.length > 0 ? (
+            <div className="text-[11px] text-emerald-600 flex items-center justify-center space-x-1">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>All documents in this slot are confirmed</span>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center">
+              <UploadCloud className="w-5 h-5 mx-auto mb-1 text-slate-300" />
+              <span>Drop file here to satisfy rule</span>
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-2">
-          {documents.map((doc) => (
+          {visibleDocs.map((doc) => (
             <DraggableDocCard key={doc.id} doc={doc} onConfirm={onConfirmDoc} />
           ))}
         </div>
@@ -202,14 +221,21 @@ function DroppableSlot({
 
 function UnsortedTray({
   documents,
+  filterMode,
   onConfirmDoc,
 }: {
   documents: ClaimDoc[];
+  filterMode: "ALL" | "UNCONFIRMED_ONLY";
   onConfirmDoc: (docId: string) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({
     id: "UNSORTED_TRAY",
   });
+
+  const visibleDocs =
+    filterMode === "UNCONFIRMED_ONLY"
+      ? documents.filter((d) => d.slotState !== "CONFIRMED")
+      : documents;
 
   return (
     <div
@@ -228,19 +254,19 @@ function UnsortedTray({
           </p>
         </div>
         <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">
-          {documents.length}
+          {visibleDocs.length}
         </span>
       </div>
 
-      {documents.length === 0 ? (
+      {visibleDocs.length === 0 ? (
         <div className="py-12 text-center text-xs text-slate-400">
           <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto mb-1.5" />
-          <p className="font-medium text-slate-600">Unsorted tray is clean</p>
-          <p className="text-[11px] mt-0.5">All uploaded files have been slotted into checklist rules</p>
+          <p className="font-medium text-slate-600">No unconfirmed files here</p>
+          <p className="text-[11px] mt-0.5">All files slotted or verified</p>
         </div>
       ) : (
         <div className="space-y-2.5 mt-3">
-          {documents.map((doc) => (
+          {visibleDocs.map((doc) => (
             <DraggableDocCard key={doc.id} doc={doc} onConfirm={onConfirmDoc} />
           ))}
         </div>
@@ -256,6 +282,9 @@ export function SlottingStation({
 }: SlottingStationProps) {
   const [documents, setDocuments] = useState<ClaimDoc[]>(initialDocuments);
   const [activeDragDoc, setActiveDragDoc] = useState<ClaimDoc | null>(null);
+  const [filterMode, setFilterMode] = useState<"ALL" | "UNCONFIRMED_ONLY">("ALL");
+
+  const unconfirmedCount = documents.filter((d) => d.slotState !== "CONFIRMED").length;
 
   const unsortedDocs = documents.filter(
     (d) => d.slotState === "UNSORTED" || d.docTypeId === null
@@ -323,38 +352,85 @@ export function SlottingStation({
       return;
     }
 
-    setDocuments((prev) =>
-      prev.map((d) =>
-        d.compositeConfidence >= 0.85 ? { ...d, slotState: "CONFIRMED" } : d
-      )
+    const updated = documents.map((d) =>
+      d.compositeConfidence >= 0.85 ? { ...d, slotState: "CONFIRMED" as const } : d
     );
+    setDocuments(updated);
 
-    toast.success(`Bulk-confirmed ${highConfUnconfirmed.length} document(s)`, {
-      description: "High-confidence items (≥85%) verified in single click.",
-    });
+    const remainingUnconfirmed = updated.filter((d) => d.slotState !== "CONFIRMED").length;
+
+    if (remainingUnconfirmed > 0) {
+      setFilterMode("UNCONFIRMED_ONLY");
+      toast.success(`Bulk-confirmed ${highConfUnconfirmed.length} document(s)`, {
+        description: `Filtered view: Showing remaining ${remainingUnconfirmed} document(s) requiring manual check.`,
+      });
+    } else {
+      toast.success(`All documents confirmed!`, {
+        description: "Zero gaps remaining across checklist.",
+      });
+      confetti({
+        particleCount: 60,
+        spread: 70,
+        origin: { y: 0.7 },
+      });
+    }
   };
 
   return (
     <DndContext onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
       <div className="space-y-4">
-        <div className="flex items-center justify-between bg-white p-3 rounded-lg border border-slate-200">
-          <div className="flex items-center space-x-2 text-xs text-slate-600">
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
-            <span>Interactive Slotting Desk: Drag files from Unsorted into target checklist slots.</span>
+        {/* Actions Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-lg border border-slate-200">
+          {/* Quick-Filter Segmented Buttons */}
+          <div className="flex items-center space-x-1 bg-slate-100 p-0.5 rounded-md border border-slate-200">
+            <button
+              onClick={() => setFilterMode("ALL")}
+              className={`px-3 py-1.5 text-xs font-semibold rounded transition-all ${
+                filterMode === "ALL"
+                  ? "bg-white text-slate-900 shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              All Files ({documents.length})
+            </button>
+            <button
+              onClick={() => setFilterMode("UNCONFIRMED_ONLY")}
+              className={`flex items-center space-x-1.5 px-3 py-1.5 text-xs font-semibold rounded transition-all ${
+                filterMode === "UNCONFIRMED_ONLY"
+                  ? "bg-amber-500 text-white shadow-sm"
+                  : "text-amber-800 hover:text-amber-900"
+              }`}
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              <span>Attention Needed</span>
+              <span
+                className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                  filterMode === "UNCONFIRMED_ONLY"
+                    ? "bg-amber-600 text-white"
+                    : "bg-amber-100 text-amber-900"
+                }`}
+              >
+                {unconfirmedCount}
+              </span>
+            </button>
           </div>
+
+          {/* Bulk Confirm Action */}
           <button
             onClick={handleBulkConfirm}
-            className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors shadow-sm"
+            className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-md text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors shadow-sm"
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>Bulk Confirm High-Confidence (≥85%)</span>
           </button>
         </div>
 
+        {/* 2-Column Desk Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className="lg:col-span-5">
             <UnsortedTray
               documents={unsortedDocs}
+              filterMode={filterMode}
               onConfirmDoc={handleConfirmDoc}
             />
           </div>
@@ -365,7 +441,9 @@ export function SlottingStation({
                 Resolved Checklist Slots (Scope Inheritance Applied)
               </h2>
               <span className="text-[11px] text-slate-500">
-                {requiredSlots.length} rules active
+                {filterMode === "UNCONFIRMED_ONLY"
+                  ? "Showing slots with unconfirmed files"
+                  : `${requiredSlots.length} rules active`}
               </span>
             </div>
 
@@ -379,6 +457,7 @@ export function SlottingStation({
                     key={slot.docTypeId}
                     slot={slot}
                     documents={slottedDocs}
+                    filterMode={filterMode}
                     onConfirmDoc={handleConfirmDoc}
                   />
                 );
