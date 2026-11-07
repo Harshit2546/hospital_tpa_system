@@ -3,12 +3,31 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
-import { ShieldCheck, FileText, Inbox, Sliders, Smartphone, Clock, UserCheck } from "lucide-react";
+import { ShieldCheck, FileText, Inbox, Sliders, Smartphone, Clock, UserCheck, AlertTriangle } from "lucide-react";
+import { getDatabaseStatusAction } from "@/app/actions/db-status";
 
 export function Navbar() {
   const pathname = usePathname();
   const [currentRole, setCurrentRole] = useState<"EXECUTIVE" | "DESK_HEAD">("EXECUTIVE");
   const [currentTime, setCurrentTime] = useState("");
+  const [isDbLive, setIsDbLive] = useState<boolean>(true);
+  const [isCheckingDb, setIsCheckingDb] = useState<boolean>(false);
+
+  const checkDb = async () => {
+    setIsCheckingDb(true);
+    try {
+      const status = await getDatabaseStatusAction();
+      setIsDbLive(status.isLive);
+    } catch {
+      setIsDbLive(false);
+    } finally {
+      setIsCheckingDb(false);
+    }
+  };
+
+  useEffect(() => {
+    checkDb();
+  }, []);
 
   useEffect(() => {
     const updateTime = () => {
@@ -115,6 +134,25 @@ export function Navbar() {
           </div>
         </div>
       </div>
+
+      {/* Warning banner: renders ONLY when PostgreSQL is NOT live */}
+      {!isDbLive && (
+        <div className="bg-amber-500/10 border-t border-amber-300 text-amber-900 px-4 py-1.5 text-xs flex items-center justify-between">
+          <div className="flex items-center space-x-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>
+              <strong>Database Offline:</strong> PostgreSQL server is unreachable. Operating in fallback read mode. Run <code className="bg-amber-100 font-mono text-[11px] px-1 py-0.5 rounded">docker compose up -d postgres</code> to start backend services.
+            </span>
+          </div>
+          <button
+            onClick={checkDb}
+            disabled={isCheckingDb}
+            className="text-amber-800 underline font-semibold text-[11px] hover:text-amber-950 disabled:opacity-50"
+          >
+            {isCheckingDb ? "Checking..." : "Retry Connection"}
+          </button>
+        </div>
+      )}
     </header>
   );
 }

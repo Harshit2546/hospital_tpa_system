@@ -27,3 +27,5 @@ yarn-error.log*
 *.pem
 .vscode
 .idea
+.claude/
+graphify-out/

@@ -14,12 +14,18 @@
   - Single-use 24h doctor link token validation + 5-attempt PIN brute-force lockout (`src/lib/doctor-link.ts`).
   - Dual-clock telemetry for hospital delay vs payer latency with Green/Amber/Red urgency tiers (`src/lib/sla-clock.ts`).
   - Ingestion security: magic-byte inspection (%PDF-, \x89PNG, \xFF\xD8\xFF), 15MB size limit, SHA-256 duplicate deduplication (`src/lib/file-pipeline.ts`).
+  - Next.js 15 Server Action for document upload ingestion (`src/app/actions/documents.ts`).
+  - Dynamic binary clinical PDF route handler generating authentic `%PDF-1.4` streams (`src/app/api/documents/[id]/view/route.ts`).
+  - Full-stack Docker containerization (`Dockerfile`, `docker-compose.yml`, `docker-entrypoint.sh`, `.dockerignore`) orchestrating PostgreSQL 16 and Next.js 15.
+  - PostgreSQL repository layer (`src/lib/db/claims.ts`) & database connectivity check (`src/app/actions/db-status.ts`) with silent live mode and explicit offline warning banner in `Navbar.tsx`.
 - **High-Density Clinical UI Screens**:
   - Installed skills: `ui-ux-designer`, `tailwind-design-system`, `react-modernization`.
   - Root layout, design tokens, Inter typography, Sonner micro-toasts (`src/app/globals.css`, `layout.tsx`).
   - Operations Navbar with live IST clock and Executive/Desk Head role toggle (`src/components/Navbar.tsx`).
   - Screen 1: Claims Operations Hub with financial telemetry cards (₹1,36,000 prevented) (`src/app/claims/page.tsx`).
   - Screen 2 & 3: Interactive Slotting Station with `@dnd-kit` drag-and-drop & pre-auth field verification (`src/components/SlottingStation.tsx`, `src/app/claims/[id]/docs/page.tsx`).
+  - Feature: Visible Document Upload Dropzone & File Picker with real-time security validation and instant state addition.
+  - Feature: Interactive Clickable File Titles & Clinical PDF Preview Modal (`DocumentPreviewModal`) with native iframe rendering, OCR provenance inspection, and new-tab launch controls.
   - Screen 5: Urgency-sorted TPA Query Inbox with AI summary & auto-reply drafter (`src/app/queries/page.tsx`).
   - Screen 6: Scope Inheritance Rules Matrix with live WYSIWYG checklist simulator (`src/app/admin/rules/page.tsx`).
   - Screen 7: Doctor Mobile Approval portal with light PIN check (`src/app/doctor/sign/[token]/page.tsx`).
@@ -27,7 +33,7 @@
 - **Multi-Tier Memory & Documentation**:
   - Rules & Conventions: `.agent/rules.md` and `CLAUDE.md`.
   - Active Progress Tracker: `PROGRESS.md`.
-  - Architecture Decision Records: `docs/adr/0001` through `0005`.
+  - Architecture Decision Records: `docs/adr/0001` through `0006`.
   - Production `README.md` with system diagrams, benchmark cases, and test evidence.
 - **Git Repository & Remote Synchronization**:
   - 17 atomic, sequential commits pushed to remote GitHub repository at `https://github.com/Harshit2546/hospital_tpa_system` on branch `main`.

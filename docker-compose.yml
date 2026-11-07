@@ -1,0 +1,48 @@
+version: "3.8"
+
+services:
+  # ============================================================================
+  # PostgreSQL Database Service (Storage & Relational Persistence)
+  # ============================================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: tpa-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgrespassword
+      POSTGRES_DB: cashless_claims_os
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d cashless_claims_os"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ============================================================================
+  # Next.js Full-Stack Application Service (App Router + Prisma + Engines)
+  # ============================================================================
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tpa-app
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: "postgresql://postgres:postgrespassword@postgres:5432/cashless_claims_os?schema=public"
+      DIRECT_URL: "postgresql://postgres:postgrespassword@postgres:5432/cashless_claims_os?schema=public"
+      NODE_ENV: "production"
+      PORT: "3000"
+      SESSION_SECRET: "hospital-tpa-cashless-claims-os-secure-secret-key-32ch"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+    driver: local

@@ -8,6 +8,10 @@ export interface ClaimDoc {
   slotState: "UNSORTED" | "AI_SUGGESTED" | "CONFIRMED" | "MANUAL";
   compositeConfidence: number;
   documentDate: string; // ISO date string
+  fileUrl?: string;
+  sha256?: string;
+  modelConfidence?: number;
+  lexicalScore?: number;
   patientMismatch?: boolean;
   ocrSnippet?: string;
   pageNumber?: number;
@@ -93,6 +97,8 @@ export const INITIAL_CLAIMS: MockClaim[] = [
         documentDate: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
         ocrSnippet: "GOVERNMENT OF INDIA - AADHAAR CARD - Rajendra Pawar",
         pageNumber: 1,
+        sha256: "8f4811a2f6460124749d97a9f731175653b4970428588ea287e0b5f10b8cf812",
+        fileUrl: "/api/documents/doc-101/view",
       },
       {
         id: "doc-102",
@@ -106,6 +112,8 @@ export const INITIAL_CLAIMS: MockClaim[] = [
         documentDate: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
         ocrSnippet: "Patient c/o severe RUQ pain radiating to back. Clinical signs of acute cholecystitis.",
         pageNumber: 1,
+        sha256: "17208ff944517b629486c90558b38ebde7ca525ef320980eb1cf2a4a2fa265a1",
+        fileUrl: "/api/documents/doc-102/view",
       },
       {
         id: "doc-103",
@@ -119,6 +127,8 @@ export const INITIAL_CLAIMS: MockClaim[] = [
         documentDate: new Date(Date.now() - 6 * 3600 * 1000).toISOString(),
         ocrSnippet: "USG Abdomen: Distended gallbladder with multiple acoustic shadowing calculi measuring 8-12mm.",
         pageNumber: 1,
+        sha256: "b0b2e84c98781dfaa267bf02251a3a0e14a7061dca7e305e71465bf192efc672",
+        fileUrl: "/api/documents/doc-103/view",
       },
     ],
     preAuthFields: [
@@ -186,6 +196,8 @@ export const INITIAL_CLAIMS: MockClaim[] = [
         documentDate: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
         ocrSnippet: "INCOME TAX DEPARTMENT - PAN CARD - SUNITA DESHMUKH",
         pageNumber: 1,
+        sha256: "3491f0a12e35a12e3491f0a12e35a12e3491f0a12e35a12e3491f0a12e35a12e",
+        fileUrl: "/api/documents/doc-201/view",
       },
       {
         id: "doc-202",
@@ -199,6 +211,8 @@ export const INITIAL_CLAIMS: MockClaim[] = [
         documentDate: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
         ocrSnippet: "Severe bilateral osteoarthritis, right knee Grade IV Kellgren-Lawrence.",
         pageNumber: 1,
+        sha256: "5820a1bc9401f8205820a1bc9401f8205820a1bc9401f8205820a1bc9401f820",
+        fileUrl: "/api/documents/doc-202/view",
       },
       {
         id: "doc-203",
@@ -212,6 +226,8 @@ export const INITIAL_CLAIMS: MockClaim[] = [
         documentDate: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
         ocrSnippet: "Zimmer Biomet NexGen Complete Knee Solution - Lot 6410928",
         pageNumber: 1,
+        sha256: "7219bcde4312f9127219bcde4312f9127219bcde4312f9127219bcde4312f912",
+        fileUrl: "/api/documents/doc-203/view",
       },
       {
         id: "doc-204",
@@ -225,6 +241,8 @@ export const INITIAL_CLAIMS: MockClaim[] = [
         documentDate: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
         ocrSnippet: "Company C General Insurance - Policy Valid Till 2027",
         pageNumber: 1,
+        sha256: "91823abcedf0123491823abcedf0123491823abcedf0123491823abcedf01234",
+        fileUrl: "/api/documents/doc-204/view",
       },
     ],
     preAuthFields: [
@@ -283,6 +301,8 @@ export const INITIAL_CLAIMS: MockClaim[] = [
         documentDate: new Date(Date.now() - 46 * 3600 * 1000).toISOString(),
         ocrSnippet: "Platelet Count: 28,000 /cumm (Reference: 150,000 - 450,000)",
         pageNumber: 1,
+        sha256: "109842aefb109842aefb109842aefb109842aefb109842aefb109842aefb1098",
+        fileUrl: "/api/documents/doc-301/view",
       },
       {
         id: "doc-302",
@@ -296,6 +316,8 @@ export const INITIAL_CLAIMS: MockClaim[] = [
         documentDate: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
         ocrSnippet: "Platelet Count: 18,000 /cumm (Critical Low - Platelet transfusion advised)",
         pageNumber: 1,
+        sha256: "208753bfca208753bfca208753bfca208753bfca208753bfca208753bfca2087",
+        fileUrl: "/api/documents/doc-302/view",
       },
     ],
     preAuthFields: [

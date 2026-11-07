@@ -21,6 +21,8 @@ import {
   Check,
   Eye,
   Filter,
+  ExternalLink,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import confetti from "canvas-confetti";
@@ -41,9 +43,11 @@ interface SlottingStationProps {
 function DraggableDocCard({
   doc,
   onConfirm,
+  onPreview,
 }: {
   doc: ClaimDoc;
   onConfirm?: (docId: string) => void;
+  onPreview?: (doc: ClaimDoc) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } =
     useDraggable({
@@ -84,9 +88,18 @@ function DraggableDocCard({
             <GripVertical className="w-4 h-4" />
           </button>
           <div>
-            <div className="text-xs font-semibold text-slate-900 truncate max-w-[200px]">
-              {doc.fileName}
-            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPreview?.(doc);
+              }}
+              className="text-xs font-semibold text-slate-900 hover:text-blue-600 hover:underline truncate max-w-[190px] flex items-center space-x-1 text-left cursor-pointer group/title"
+              title="Click to preview authentic PDF"
+            >
+              <span className="truncate">{doc.fileName}</span>
+              <ExternalLink className="w-3 h-3 text-blue-500 opacity-60 group-hover/title:opacity-100 shrink-0" />
+            </button>
             <div className="text-[11px] text-slate-500 font-mono mt-0.5">
               {(doc.fileSize / 1024).toFixed(0)} KB · PDF · Pg {doc.pageNumber || 1}
             </div>
@@ -147,11 +160,13 @@ function DroppableSlot({
   documents,
   filterMode,
   onConfirmDoc,
+  onPreviewDoc,
 }: {
   slot: { docTypeId: string; label: string; minCount: number; maxAgeHours?: number | null };
   documents: ClaimDoc[];
   filterMode: "ALL" | "UNCONFIRMED_ONLY";
   onConfirmDoc: (docId: string) => void;
+  onPreviewDoc?: (doc: ClaimDoc) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({
     id: slot.docTypeId,
@@ -213,7 +228,12 @@ function DroppableSlot({
       ) : (
         <div className="space-y-2">
           {visibleDocs.map((doc) => (
-            <DraggableDocCard key={doc.id} doc={doc} onConfirm={onConfirmDoc} />
+            <DraggableDocCard
+              key={doc.id}
+              doc={doc}
+              onConfirm={onConfirmDoc}
+              onPreview={onPreviewDoc}
+            />
           ))}
         </div>
       )}
@@ -252,12 +272,17 @@ function DocumentUploadDropzone({
         );
 
         if (result.success && result.document) {
-          onDocumentUploaded(result.document);
+          const localUrl = URL.createObjectURL(file);
+          const docWithUrl: ClaimDoc = {
+            ...result.document,
+            fileUrl: localUrl,
+          };
+          onDocumentUploaded(docWithUrl);
           const shaPrefix = result.document.sha256
             ? result.document.sha256.substring(0, 8)
             : "verified";
           toast.success(`Ingested: ${file.name}`, {
-            description: `Validated via file-pipeline. SHA-256: ${shaPrefix}...`,
+            description: `Validated via file-pipeline. SHA-256: ${shaPrefix}... Click file name to view PDF.`,
           });
         } else {
           if (result.needsPassword) {
@@ -382,10 +407,12 @@ function UnsortedTray({
   documents,
   filterMode,
   onConfirmDoc,
+  onPreviewDoc,
 }: {
   documents: ClaimDoc[];
   filterMode: "ALL" | "UNCONFIRMED_ONLY";
   onConfirmDoc: (docId: string) => void;
+  onPreviewDoc?: (doc: ClaimDoc) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({
     id: "UNSORTED_TRAY",
@@ -426,10 +453,128 @@ function UnsortedTray({
       ) : (
         <div className="space-y-2.5 mt-3">
           {visibleDocs.map((doc) => (
-            <DraggableDocCard key={doc.id} doc={doc} onConfirm={onConfirmDoc} />
+            <DraggableDocCard
+              key={doc.id}
+              doc={doc}
+              onConfirm={onConfirmDoc}
+              onPreview={onPreviewDoc}
+            />
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+function DocumentPreviewModal({
+  doc,
+  onClose,
+  onConfirm,
+}: {
+  doc: ClaimDoc;
+  onClose: () => void;
+  onConfirm?: (docId: string) => void;
+}) {
+  const previewUrl = doc.fileUrl || `/api/documents/${doc.id}/view`;
+  const isHighConfidence = doc.compositeConfidence >= 0.85;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in duration-150"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Modal Header */}
+        <div className="flex items-center justify-between px-5 py-3 border-b border-slate-200 bg-slate-50">
+          <div className="flex items-center space-x-3 truncate">
+            <div className="p-2 rounded-lg bg-blue-100 text-blue-700">
+              <FileText className="w-5 h-5" />
+            </div>
+            <div className="truncate">
+              <div className="flex items-center space-x-2">
+                <h3 className="text-sm font-bold text-slate-900 truncate">
+                  {doc.fileName}
+                </h3>
+                <span
+                  className={`text-[10px] font-mono px-2 py-0.5 rounded font-semibold ${
+                    isHighConfidence
+                      ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                      : "bg-amber-50 text-amber-700 border border-amber-200"
+                  }`}
+                >
+                  {(doc.compositeConfidence * 100).toFixed(0)}% Confidence
+                </span>
+                {doc.slotState === "CONFIRMED" ? (
+                  <span className="text-[10px] bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded flex items-center">
+                    <CheckCircle2 className="w-3 h-3 mr-1" /> Confirmed
+                  </span>
+                ) : (
+                  <span className="text-[10px] bg-amber-100 text-amber-800 font-semibold px-2 py-0.5 rounded">
+                    Unconfirmed
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 font-mono mt-0.5">
+                {(doc.fileSize / 1024).toFixed(0)} KB · {doc.mimeType} · SHA-256:{" "}
+                {doc.sha256 ? `${doc.sha256.substring(0, 12)}...` : "Verified"}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center space-x-2">
+            <a
+              href={previewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 hover:text-slate-900 shadow-sm transition-colors"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Open in New Tab</span>
+            </a>
+            {doc.slotState !== "CONFIRMED" && (
+              <button
+                onClick={() => {
+                  onConfirm?.(doc.id);
+                  onClose();
+                }}
+                className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 shadow-sm transition-colors"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Confirm Slot</span>
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200 transition-colors"
+              title="Close viewer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Modal Body: Real PDF rendered in iframe */}
+        <div className="flex-1 bg-slate-100 p-2 overflow-hidden flex flex-col min-h-[500px]">
+          <iframe
+            src={previewUrl}
+            title={doc.fileName}
+            className="w-full flex-1 rounded-md border border-slate-200 bg-white shadow-sm"
+          />
+        </div>
+
+        {/* Modal Footer: OCR Snippet provenance */}
+        {doc.ocrSnippet && (
+          <div className="px-5 py-2.5 border-t border-slate-200 bg-slate-50/80 flex items-start space-x-2 text-xs text-slate-600">
+            <span className="font-bold text-slate-700 shrink-0">
+              Extracted OCR Provenance:
+            </span>
+            <span className="italic line-clamp-2">&ldquo;{doc.ocrSnippet}&rdquo;</span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -442,6 +587,7 @@ export function SlottingStation({
   const [documents, setDocuments] = useState<ClaimDoc[]>(initialDocuments);
   const [activeDragDoc, setActiveDragDoc] = useState<ClaimDoc | null>(null);
   const [filterMode, setFilterMode] = useState<"ALL" | "UNCONFIRMED_ONLY">("ALL");
+  const [previewDoc, setPreviewDoc] = useState<ClaimDoc | null>(null);
 
   const unconfirmedCount = documents.filter((d) => d.slotState !== "CONFIRMED").length;
 
@@ -602,6 +748,7 @@ export function SlottingStation({
               documents={unsortedDocs}
               filterMode={filterMode}
               onConfirmDoc={handleConfirmDoc}
+              onPreviewDoc={setPreviewDoc}
             />
           </div>
 
@@ -629,6 +776,7 @@ export function SlottingStation({
                     documents={slottedDocs}
                     filterMode={filterMode}
                     onConfirmDoc={handleConfirmDoc}
+                    onPreviewDoc={setPreviewDoc}
                   />
                 );
               })}
@@ -636,6 +784,14 @@ export function SlottingStation({
           </div>
         </div>
       </div>
+
+      {previewDoc && (
+        <DocumentPreviewModal
+          doc={previewDoc}
+          onClose={() => setPreviewDoc(null)}
+          onConfirm={handleConfirmDoc}
+        />
+      )}
 
       <DragOverlay>
         {activeDragDoc ? (

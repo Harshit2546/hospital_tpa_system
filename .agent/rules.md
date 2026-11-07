@@ -8,6 +8,7 @@
 2. **DPDP Act 2023 Compliance**: Data residency strictly in India (`ap-south-1` Mumbai). No plaintext patient identifiers in public endpoints. Append-only audit logs.
 3. **Server-Owned Time**: SLA deadlines are stored in UTC on the server and displayed in IST. The browser only renders `(due - now)`.
 4. **Optimistic Concurrency & Leases**: 15-minute lease with 60s heartbeat for UX presence + atomic version increment fencing (`UPDATE ... WHERE id=? AND version=?`) returning HTTP 409 on stale collision.
+5. **Zero-External-CDN Document Viewing**: Medical records and PDFs must be rendered using local Blob URLs or internal route handlers (`/api/documents/[id]/view`) with native browser iframe embedding. Never leak patient buffers or medical scans to third-party viewer SaaS or external CDNs.
 
 ## Build, Test & Lint Commands
 - Run unit tests: `npm test` (Vitest, target: 100% passing)
