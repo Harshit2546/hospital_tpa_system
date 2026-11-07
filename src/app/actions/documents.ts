@@ -4,6 +4,7 @@ import { validateUploadedDocument, MAX_FILE_SIZE_BYTES } from "@/lib/file-pipeli
 import { ClaimDoc } from "@/lib/mock-data";
 import { storage } from "@/lib/storage";
 import { extractClinicalDocument } from "@/engine/extraction/vision-extractor";
+import { requireAuth, RbacError } from "@/lib/auth/rbac";
 
 export interface UploadActionResult {
   success: boolean;
@@ -18,6 +19,16 @@ export async function uploadDocumentAction(
   existingSha256InClaim: string[],
   formData: FormData
 ): Promise<UploadActionResult> {
+  // 1. Enforce Server-Side RBAC: Desk staff only
+  try {
+    await requireAuth({ allowedRoles: ["EXECUTIVE", "DESK_HEAD"] });
+  } catch (err) {
+    if (err instanceof RbacError) {
+      return { success: false, statusCode: err.statusCode, error: err.message };
+    }
+    return { success: false, statusCode: 403, error: "Unauthorized operation." };
+  }
+
   const file = formData.get("file") as File | null;
   if (!file) {
     return {

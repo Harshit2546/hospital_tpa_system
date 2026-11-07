@@ -62,6 +62,7 @@ Open **[http://localhost:3000](http://localhost:3000)** in your browser.
 | `DATABASE_URL` | PostgreSQL connection string | `postgresql://tpa_admin:tpa_secure_pass_2026@localhost:5432/tpa_claims_db` | No (in-memory fallback active) |
 | `STORAGE_DRIVER` | Document storage adapter: `local` or `s3` | `local` | No (`local` creates zero cloud friction) |
 | `LOCAL_STORAGE_DIR` | Local filesystem path for stored PDFs | `./storage/documents` | No |
+| `SESSION_PASSWORD` | Cryptographic secret for iron-session (AES-256-GCM) | `complex_hospital_tpa_secret_passphrase_at_least_32_chars_2026` | No |
 | `AI_BASE_URL` | OpenAI-compatible endpoint for local/cloud LLM | `https://generativelanguage.googleapis.com/v1beta/openai/` | No (deterministic fallback active) |
 | `AI_API_KEY` | Bearer token / API key for vision perception | *(Empty)* | No |
 | `AI_MODEL` | Target vision model name | `gemini-2.5-flash` | No |
@@ -125,11 +126,11 @@ Switch between operational roles directly from the role badge in the top navigat
 ## 6. Test Suite & Verification
 
 ### Run Automated Unit Tests (Vitest)
-Execute all 43 deterministic unit tests (rules engine, gap detection, SLA dual-clock, doctor link security, file pipeline magic-bytes, storage adapter, and multimodal vision extractor):
+Execute all 51 deterministic unit tests (rules engine, gap detection, SLA dual-clock, doctor link security, file pipeline magic-bytes, storage adapter, multimodal vision extractor, and server-side RBAC session management):
 ```bash
 npm test
 ```
-*Expected Result*: **8 test suites passed, 43 tests passed in <1s**.
+*Expected Result*: **9 test suites passed, 51 tests passed in <1s**.
 
 ### Verify Production Build
 ```bash

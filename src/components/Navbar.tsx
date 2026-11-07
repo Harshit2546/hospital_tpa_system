@@ -5,10 +5,14 @@ import { usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
 import { ShieldCheck, FileText, Inbox, Sliders, Smartphone, Clock, UserCheck, AlertTriangle } from "lucide-react";
 import { getDatabaseStatusAction } from "@/app/actions/db-status";
+import { getCurrentSessionAction, switchRoleAction } from "@/app/actions/auth";
+import { toast } from "sonner";
 
 export function Navbar() {
   const pathname = usePathname();
   const [currentRole, setCurrentRole] = useState<"EXECUTIVE" | "DESK_HEAD">("EXECUTIVE");
+  const [currentUserName, setCurrentUserName] = useState<string>("Pooja Kulkarni");
+  const [isSwitchingRole, setIsSwitchingRole] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState("");
   const [isDbLive, setIsDbLive] = useState<boolean>(true);
   const [isCheckingDb, setIsCheckingDb] = useState<boolean>(false);
@@ -25,9 +29,43 @@ export function Navbar() {
     }
   };
 
+  const loadSession = async () => {
+    try {
+      const res = await getCurrentSessionAction();
+      if (res.success) {
+        setCurrentRole(res.user.role === "DESK_HEAD" ? "DESK_HEAD" : "EXECUTIVE");
+        setCurrentUserName(res.user.name);
+      }
+    } catch {
+      // Keep default
+    }
+  };
+
   useEffect(() => {
     checkDb();
+    loadSession();
   }, []);
+
+  const handleSwitchRole = async (targetRole: "EXECUTIVE" | "DESK_HEAD") => {
+    if (targetRole === currentRole || isSwitchingRole) return;
+    setIsSwitchingRole(true);
+    try {
+      const res = await switchRoleAction(targetRole);
+      if (res.success) {
+        setCurrentRole(res.user.role === "DESK_HEAD" ? "DESK_HEAD" : "EXECUTIVE");
+        setCurrentUserName(res.user.name);
+        toast.success(`Active persona switched to ${res.user.name}`, {
+          description: res.user.canApprove
+            ? "Desk Head Authorization Active: Can approve final dispatches & gap overrides."
+            : "Desk Executive Active: Slotting and verification powers.",
+        });
+      }
+    } catch {
+      toast.error("Failed to switch session role");
+    } finally {
+      setIsSwitchingRole(false);
+    }
+  };
 
   useEffect(() => {
     const updateTime = () => {
@@ -108,29 +146,42 @@ export function Navbar() {
             <span>IST: {currentTime || "07:00 PM"}</span>
           </div>
 
-          <div className="flex items-center bg-slate-100 p-0.5 rounded-md border border-slate-200">
-            <button
-              onClick={() => setCurrentRole("EXECUTIVE")}
-              className={`flex items-center space-x-1 px-2.5 py-1 rounded text-xs font-medium transition-all ${
-                currentRole === "EXECUTIVE"
-                  ? "bg-white text-slate-900 shadow-sm"
-                  : "text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              <UserCheck className="w-3 h-3 text-blue-600" />
-              <span>Desk Exec</span>
-            </button>
-            <button
-              onClick={() => setCurrentRole("DESK_HEAD")}
-              className={`flex items-center space-x-1 px-2.5 py-1 rounded text-xs font-medium transition-all ${
-                currentRole === "DESK_HEAD"
-                  ? "bg-white text-slate-900 shadow-sm"
-                  : "text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              <ShieldCheck className="w-3 h-3 text-emerald-600" />
-              <span>Desk Head (Approver)</span>
-            </button>
+          <div className="flex items-center space-x-2">
+            <div className="hidden lg:flex flex-col items-end text-right">
+              <span className="text-xs font-semibold text-slate-900 leading-tight">
+                {currentUserName}
+              </span>
+              <span className="text-[10px] text-slate-500 font-mono leading-none">
+                {currentRole === "DESK_HEAD" ? "Final Approver" : "Operations Desk"}
+              </span>
+            </div>
+
+            <div className="flex items-center bg-slate-100 p-0.5 rounded-md border border-slate-200">
+              <button
+                onClick={() => handleSwitchRole("EXECUTIVE")}
+                disabled={isSwitchingRole}
+                className={`flex items-center space-x-1 px-2.5 py-1 rounded text-xs font-medium transition-all ${
+                  currentRole === "EXECUTIVE"
+                    ? "bg-white text-slate-900 shadow-sm font-semibold"
+                    : "text-slate-500 hover:text-slate-800"
+                } ${isSwitchingRole ? "opacity-50 cursor-not-allowed" : ""}`}
+              >
+                <UserCheck className="w-3 h-3 text-blue-600" />
+                <span>Desk Exec</span>
+              </button>
+              <button
+                onClick={() => handleSwitchRole("DESK_HEAD")}
+                disabled={isSwitchingRole}
+                className={`flex items-center space-x-1 px-2.5 py-1 rounded text-xs font-medium transition-all ${
+                  currentRole === "DESK_HEAD"
+                    ? "bg-white text-slate-900 shadow-sm font-semibold"
+                    : "text-slate-500 hover:text-slate-800"
+                } ${isSwitchingRole ? "opacity-50 cursor-not-allowed" : ""}`}
+              >
+                <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                <span>Desk Head</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>

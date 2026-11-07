@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, use } from "react";
+import React, { useState, useEffect, use } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -18,10 +18,14 @@ import {
   HeartPulse,
   Receipt,
   FileText,
+  AlertTriangle,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { INITIAL_CLAIMS, MockClaim } from "@/lib/mock-data";
 import { SlottingStation } from "@/components/SlottingStation";
+import { dispatchClaimAction } from "@/app/actions/claims";
+import { getCurrentSessionAction } from "@/app/actions/auth";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -38,7 +42,35 @@ export default function ClaimDetailPage({ params }: PageProps) {
   const [activeTab, setActiveTab] = useState<"SLOTTING" | "PRE_AUTH" | "QUERY">("SLOTTING");
   const [fields, setFields] = useState(claim.preAuthFields);
   const [leaseSeconds, setLeaseSeconds] = useState(840); // 14 mins left
-  const [isDispatched, setIsDispatched] = useState(false);
+  const [isDispatched, setIsDispatched] = useState(claim.status === "PRE_AUTH_SENT");
+  const [currentVersion, setCurrentVersion] = useState(claim.version);
+  const [isDispatching, setIsDispatching] = useState(false);
+  const [userSession, setUserSession] = useState<{
+    role: string;
+    canApprove: boolean;
+    name: string;
+  }>({
+    role: "EXECUTIVE",
+    canApprove: false,
+    name: "Pooja Kulkarni",
+  });
+
+  // Gap Override Modal State
+  const [showOverrideModal, setShowOverrideModal] = useState(false);
+  const [overrideReason, setOverrideReason] = useState("");
+  const [unresolvedGaps, setUnresolvedGaps] = useState<string[]>([]);
+
+  useEffect(() => {
+    getCurrentSessionAction().then((res) => {
+      if (res.success) {
+        setUserSession({
+          role: res.user.role,
+          canApprove: res.user.canApprove,
+          name: res.user.name,
+        });
+      }
+    });
+  }, []);
 
   // Derive active slots based on procedure & payer (Scope Inheritance)
   const getRequiredSlots = () => {
@@ -97,11 +129,69 @@ export default function ClaimDetailPage({ params }: PageProps) {
     });
   };
 
-  const handleDispatch = () => {
-    setIsDispatched(true);
-    toast.success("Pre-authorization Dispatched to Insurer!", {
-      description: "RuleSnapshot frozen with SHA-256 integrity hash. IRDAI 60-min SLA timer started.",
-    });
+  const handleDispatch = async (override?: string) => {
+    if (isDispatching) return;
+    setIsDispatching(true);
+
+    try {
+      const res = await dispatchClaimAction({
+        claimId: claim.id,
+        clientVersion: currentVersion,
+        overrideReason:
+          override || (overrideReason.trim().length >= 10 ? overrideReason : undefined),
+      });
+
+      if (!res.success) {
+        if (res.statusCode === 403) {
+          toast.error("Desk Head Approval Required (HTTP 403)", {
+            description:
+              res.error ||
+              "Only Ramesh Iyer (Desk Head) can authorize pre-auth dispatch. Please switch role in navbar.",
+          });
+        } else if (res.statusCode === 409) {
+          toast.error("Concurrency Conflict (HTTP 409)", {
+            description:
+              res.error ||
+              "This claim was already dispatched or modified by another desk executive.",
+          });
+        } else if (res.statusCode === 422) {
+          if (userSession.canApprove) {
+            setShowOverrideModal(true);
+            toast.warning("Mandatory Checklist Gaps Detected", {
+              description:
+                "Desk Head clinical justification is required to override unresolved gaps.",
+            });
+          } else {
+            toast.error("Unresolved Checklist Gaps (HTTP 422)", {
+              description:
+                res.error ||
+                "Cannot dispatch: Mandatory documents missing. Only Desk Head can authorize an emergency override.",
+            });
+          }
+        } else {
+          toast.error("Dispatch Failed", {
+            description: res.error || "Failed to dispatch claim.",
+          });
+        }
+        return;
+      }
+
+      // Success
+      setIsDispatched(true);
+      if (res.newVersion) setCurrentVersion(res.newVersion);
+      setShowOverrideModal(false);
+      setOverrideReason("");
+
+      toast.success("Pre-authorization Authorized & Dispatched to Insurer!", {
+        description: res.isOverridden
+          ? `Dispatched under Desk Head Emergency Override. RuleSnapshot SHA-256: ${res.ruleSnapshot?.rulesHash.substring(0, 10)}...`
+          : `Dispatched with full checklist compliance. RuleSnapshot SHA-256: ${res.ruleSnapshot?.rulesHash.substring(0, 10)}...`,
+      });
+    } catch {
+      toast.error("Network error while dispatching pre-authorization.");
+    } finally {
+      setIsDispatching(false);
+    }
   };
 
   return (
@@ -243,18 +333,37 @@ export default function ClaimDetailPage({ params }: PageProps) {
         </div>
 
         {/* Dispatch Action Header Button */}
-        <button
-          onClick={handleDispatch}
-          disabled={isDispatched}
-          className={`inline-flex items-center space-x-1.5 px-4 py-1.5 rounded-md text-xs font-bold transition-all shadow-sm ${
-            isDispatched
-              ? "bg-slate-200 text-slate-500 cursor-not-allowed"
-              : "bg-blue-600 text-white hover:bg-blue-700"
-          }`}
-        >
-          <Send className="w-3.5 h-3.5" />
-          <span>{isDispatched ? "Dispatched (60m Clock Active)" : "Authorize Dispatch to TPA"}</span>
-        </button>
+        <div className="flex items-center space-x-2">
+          {!userSession.canApprove && (
+            <span className="hidden sm:inline-flex items-center text-[11px] text-amber-700 bg-amber-50 px-2 py-1 rounded border border-amber-200">
+              <ShieldCheck className="w-3 h-3 mr-1 text-amber-600" />
+              Sign-off restricted to Desk Head
+            </span>
+          )}
+
+          <button
+            onClick={() => handleDispatch()}
+            disabled={isDispatched || isDispatching}
+            className={`inline-flex items-center space-x-1.5 px-4 py-1.5 rounded-md text-xs font-bold transition-all shadow-sm ${
+              isDispatched
+                ? "bg-slate-200 text-slate-500 cursor-not-allowed"
+                : userSession.canApprove
+                ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                : "bg-blue-600 text-white hover:bg-blue-700"
+            } ${isDispatching ? "opacity-60 cursor-wait" : ""}`}
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>
+              {isDispatched
+                ? "Dispatched (60m Clock Active)"
+                : isDispatching
+                ? "Evaluating Gaps & Sealing..."
+                : userSession.canApprove
+                ? "Desk Head Sign & Dispatch"
+                : "Authorize Dispatch to TPA"}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* Tab 1: Slotting Station */}
@@ -354,6 +463,87 @@ export default function ClaimDetailPage({ params }: PageProps) {
             <div className="text-xs font-bold text-slate-900 mb-1.5">Raw Inbound Email Text:</div>
             <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-mono text-slate-700 whitespace-pre-wrap leading-relaxed">
               {claim.query.rawBody}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Desk Head Gap Override Modal */}
+      {showOverrideModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in fade-in-50 zoom-in-95">
+            <div className="flex items-center justify-between p-4 bg-amber-50 border-b border-amber-200">
+              <div className="flex items-center space-x-2">
+                <AlertTriangle className="w-5 h-5 text-amber-600" />
+                <h3 className="text-sm font-bold text-amber-900">
+                  Desk Head Gap Override Authorization
+                </h3>
+              </div>
+              <button
+                onClick={() => setShowOverrideModal(false)}
+                className="text-amber-700 hover:text-amber-900 p-1 rounded-md"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="text-xs text-slate-600 leading-relaxed">
+                The checklist engine detected unresolved mandatory requirements. As{" "}
+                <strong>{userSession.name} (Desk Head)</strong>, you can authorize an emergency
+                dispatch by documenting a clinical justification for insurer audits.
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Clinical Rationale / Emergency Justification (Required, min 10 chars)
+                </label>
+                <textarea
+                  value={overrideReason}
+                  onChange={(e) => setOverrideReason(e.target.value)}
+                  rows={4}
+                  placeholder="e.g. Emergency acute cholecystitis admission. Physical policy card verified via Star Health Portal; treating surgeon confirmed planned laparoscopic procedure."
+                  className="w-full text-xs p-3 rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500 font-sans"
+                />
+                <div className="text-[11px] text-slate-400 mt-1 flex justify-between">
+                  <span>Minimum 10 characters required</span>
+                  <span
+                    className={
+                      overrideReason.trim().length >= 10
+                        ? "text-emerald-600 font-bold"
+                        : "text-amber-600"
+                    }
+                  >
+                    {overrideReason.trim().length} chars
+                  </span>
+                </div>
+              </div>
+
+              <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 text-[11px] text-slate-500 flex items-start space-x-2">
+                <Lock className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                <span>
+                  Authorizing this dispatch freezes the <strong>RuleSnapshot</strong> with a
+                  cryptographic SHA-256 signature containing your user ID (
+                  <code>{userSession.name}</code>) and exact override text for IRDAI compliance.
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end space-x-2.5 p-4 bg-slate-50 border-t border-slate-200">
+              <button
+                onClick={() => setShowOverrideModal(false)}
+                className="px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 rounded-md transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleDispatch(overrideReason)}
+                disabled={overrideReason.trim().length < 10 || isDispatching}
+                className="inline-flex items-center space-x-1.5 px-4 py-1.5 text-xs font-bold bg-amber-600 hover:bg-amber-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-md transition-colors shadow-sm"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>Sign & Freeze Dispatch</span>
+              </button>
             </div>
           </div>
         </div>
