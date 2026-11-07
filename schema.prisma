@@ -1,0 +1,623 @@
+// ============================================================================
+// Cashless Claims OS — FINAL SCHEMA (v2)
+// Postgres (Neon/Supabase, Mumbai region) — SQLite does not work on Vercel.
+// Files live in object storage (India region); DB stores only the object key.
+// Money is stored as integer rupees. All timestamps are UTC; render in IST.
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")   // pooled connection
+  directUrl = env("DIRECT_URL")     // for migrations
+}
+
+// ----------------------------------------------------------------------------
+// ENUMS
+// ----------------------------------------------------------------------------
+
+enum Role {
+  EXECUTIVE
+  DESK_HEAD
+  DOCTOR // doctors mostly use token links, but keep a record for audit
+}
+
+enum PayerType {
+  TPA
+  INSURER
+}
+
+enum ProcedureCategory {
+  SURGICAL
+  MEDICAL
+}
+
+/// Rules and gap checks are evaluated per stage.
+enum ClaimStage {
+  PRE_AUTH
+  ENHANCEMENT
+  DISCHARGE // final bill / discharge approval
+}
+
+/// Matches the brief's timeline + the sample data's "Query" / "Enhancement".
+/// Queries and enhancements are STATES a claim can be in, and also EVENTS on the
+/// timeline (see ClaimEvent), so the loop-backs are not forced into a linear stepper.
+enum ClaimStatus {
+  DRAFT
+  PRE_AUTH_SENT
+  QUERY_OPEN
+  ENHANCEMENT
+  APPROVED
+  FINAL_BILL
+  SETTLED
+  REJECTED
+}
+
+/// Internal approval step (ASSUMPTION: two-tier approval is our design choice).
+enum ReviewState {
+  NOT_SUBMITTED
+  PENDING_HEAD
+  APPROVED_TO_SEND
+  RETURNED
+}
+
+enum Requirement {
+  MANDATORY
+  OPTIONAL
+  NOT_REQUIRED // lets a specific override REMOVE an inherited mandatory doc
+}
+
+enum SlotState {
+  UNSORTED      // AI failed / low confidence -> "Unsorted" tray
+  AI_SUGGESTED  // AI picked a slot, human has not confirmed
+  CONFIRMED     // human clicked confirm (or bulk-confirmed high confidence)
+  MANUAL        // human dragged it to the slot
+}
+
+enum ProcessingState {
+  PENDING
+  PROCESSING
+  DONE
+  FAILED          // timeout / invalid JSON after retries -> manual fallback
+  NEEDS_PASSWORD  // password-protected PDF
+}
+
+enum FieldStatus {
+  SUGGESTED
+  CONFIRMED
+  EDITED
+  REJECTED
+}
+
+enum ClockKind {
+  HEAD_REVIEW        // hospital-side: submitted -> head approved
+  GAP_CLEARING       // hospital-side: claim opened -> gaps = 0
+  PRE_AUTH_DECISION  // payer-side: dispatch -> decision (IRDAI 60 min, assumption)
+  DISCHARGE_DECISION // payer-side: discharge request -> approval (180 min)
+  QUERY_REPLY        // hospital-side: query received -> reply sent
+}
+
+enum ClockOwner {
+  HOSPITAL
+  PAYER
+}
+
+enum EventType {
+  CLAIM_CREATED
+  DOC_UPLOADED
+  DOC_SLOTTED
+  FIELD_CONFIRMED
+  GAPS_CLEARED
+  SUBMITTED_FOR_REVIEW
+  HEAD_APPROVED
+  HEAD_RETURNED
+  GAP_OVERRIDE
+  DISPATCHED
+  QUERY_RECEIVED
+  QUERY_REPLIED
+  ENHANCEMENT_REQUESTED
+  APPROVED
+  FINAL_BILL_SENT
+  SETTLED
+  REJECTED
+  DOCTOR_APPROVED
+}
+
+enum QueryState {
+  OPEN
+  REPLY_DRAFTED
+  REPLIED
+}
+
+enum DeadlineSource {
+  EMAIL_CONFIRMED // AI extracted from email, human confirmed
+  PAYER_DEFAULT   // per-payer default (labelled assumption)
+  MANUAL
+}
+
+enum DoctorLinkState {
+  PENDING
+  APPROVED
+  CHANGES_REQUESTED
+  EXPIRED
+  REVOKED
+}
+
+enum DeductionReason {
+  MISSING_DOCUMENT
+  NON_PAYABLE_ITEM
+  TARIFF_CAP
+  LATE_SUBMISSION
+  OTHER
+}
+
+enum AiRunKind {
+  CLASSIFY_DOC
+  EXTRACT_FIELDS
+  SUMMARISE_QUERY
+}
+
+enum AiRunStatus {
+  OK
+  TIMEOUT
+  INVALID_JSON
+  REFUSED
+  ERROR
+}
+
+// ----------------------------------------------------------------------------
+// PEOPLE & MASTER DATA
+// ----------------------------------------------------------------------------
+
+model Staff {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  phone        String?
+  passwordHash String   // argon2id / bcrypt; never plaintext
+  role         Role
+  dept         String?
+  isActive     Boolean  @default(true)
+  /// Desk Head OR an explicitly delegated person may approve dispatch.
+  /// Removes the single-head bottleneck against the 1h SLA (assumption A5 revised).
+  canApprove   Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  assignedClaims  Claim[]          @relation("ClaimAssignee")
+  lockedClaims    Claim[]          @relation("ClaimLocker")
+  uploads         ClaimDocument[]  @relation("DocUploader")
+  confirmedDocs   ClaimDocument[]  @relation("DocConfirmer")
+  confirmedFields ExtractedField[] @relation("FieldConfirmer")
+  rulesEdited     ChecklistRule[]
+  overrides       GapOverride[]
+  doctorLinks     DoctorVerification[]
+  auditLogs       AuditLog[]
+  events          ClaimEvent[]
+}
+
+model Patient {
+  id           String   @id @default(cuid())
+  name         String
+  age          Int
+  gender       String
+  phone        String?
+  policyNumber String
+  memberId     String?
+  createdAt    DateTime @default(now())
+
+  claims Claim[]
+
+  @@index([policyNumber])
+}
+
+/// Insurer or TPA master. SLA values are ASSUMPTIONS taken from the brief.
+model Payer {
+  id                  String    @id @default(cuid())
+  name                String    @unique
+  type                PayerType
+  emailDomain         String?   // helps route inbound query emails
+  preAuthSlaMins      Int       @default(60)
+  dischargeSlaMins    Int       @default(180)
+  /// Fallback reply window when the email states no deadline.
+  /// Default aligned with the "90% answered same day" success metric (assumption).
+  defaultQueryReplyMins Int     @default(240)
+
+  claims Claim[]
+  rules  ChecklistRule[]
+}
+
+model Procedure {
+  id            String            @id @default(cuid())
+  name          String            @unique
+  category      ProcedureCategory
+  benchmarkCost Int
+
+  claims Claim[]
+  rules  ChecklistRule[]
+}
+
+/// Document type master. Keywords feed the deterministic lexical check.
+model DocumentType {
+  id       String   @id @default(cuid())
+  code     String   @unique // e.g. ULTRASOUND_REPORT, PLATELET_COUNT, DOCTOR_NOTES
+  label    String
+  keywords String[] // lexical signals: "USG", "calculi", "platelet count"
+
+  rules     ChecklistRule[]
+  documents ClaimDocument[] @relation("FinalType")
+  suggested ClaimDocument[] @relation("AiType")
+}
+
+// ----------------------------------------------------------------------------
+// RULES ENGINE (the "hard part")
+// ----------------------------------------------------------------------------
+
+/// Resolution order, most specific wins (per docType + stage):
+///   1. payer + procedure   scopeKey "IP:<payerId>:<procId>"
+///   2. payer only          scopeKey "I:<payerId>"
+///   3. procedure only      scopeKey "P:<procId>"
+///   4. global default      scopeKey "G"
+/// A more specific row replaces a less specific one for the same docType.
+/// requirement = NOT_REQUIRED removes an inherited doc.
+model ChecklistRule {
+  id          String      @id @default(cuid())
+  /// Computed in app code; needed because Postgres treats NULLs as distinct in
+  /// unique indexes, so (payerId, procedureId) alone cannot enforce uniqueness.
+  scopeKey    String
+  payerId     String?
+  procedureId String?
+  stage       ClaimStage
+  docTypeId   String
+  requirement Requirement @default(MANDATORY)
+  /// Cardinality: how many confirmed documents are needed (e.g. 2 lab reports).
+  minCount    Int         @default(1)
+  /// Recency: doc date must be within N hours of evaluation time
+  /// (CLM-3385 "latest platelet count"). Null = no recency check.
+  maxAgeHours Int?
+  isActive    Boolean     @default(true)
+  updatedById String
+  updatedAt   DateTime    @updatedAt
+  createdAt   DateTime    @default(now())
+
+  payer     Payer?       @relation(fields: [payerId], references: [id])
+  procedure Procedure?   @relation(fields: [procedureId], references: [id])
+  docType   DocumentType @relation(fields: [docTypeId], references: [id])
+  updatedBy Staff        @relation(fields: [updatedById], references: [id])
+
+  @@unique([scopeKey, stage, docTypeId])
+  @@index([payerId, procedureId, stage])
+}
+
+/// Frozen, resolved checklist + gap result taken at dispatch time, so an admin
+/// editing a rule later never rewrites history. Open claims re-evaluate live;
+/// dispatched claims are judged against their snapshot.
+model RuleSnapshot {
+  id           String     @id @default(cuid())
+  claimId      String
+  stage        ClaimStage
+  resolvedJson Json       // [{docTypeCode, requirement, minCount, maxAgeHours, satisfiedBy:[docIds]}]
+  gapsJson     Json       // gaps at dispatch ([] if none or overridden)
+  rulesHash    String
+  createdAt    DateTime   @default(now())
+
+  claim Claim @relation(fields: [claimId], references: [id])
+
+  @@index([claimId, stage])
+}
+
+/// Desk Head escape hatch. Dispatch with gaps requires a reason; always audited.
+model GapOverride {
+  id           String     @id @default(cuid())
+  claimId      String
+  stage        ClaimStage
+  missingJson  Json
+  reason       String
+  approvedById String
+  createdAt    DateTime   @default(now())
+
+  claim      Claim @relation(fields: [claimId], references: [id])
+  approvedBy Staff @relation(fields: [approvedById], references: [id])
+}
+
+// ----------------------------------------------------------------------------
+// CLAIM FILE
+// ----------------------------------------------------------------------------
+
+model Claim {
+  id          String      @id @default(cuid())
+  claimNo     String      @unique // CLM-3381
+  patientId   String
+  payerId     String
+  procedureId String
+  status      ClaimStatus @default(DRAFT)
+  stage       ClaimStage  @default(PRE_AUTH)
+  reviewState ReviewState @default(NOT_SUBMITTED)
+  admissionAt DateTime
+  estCost     Int?
+  approvedAmt Int?
+  assignedToId String?
+
+  // --- Lease lock (UX coordination) -----------------------------------------
+  lockedById   String?
+  lockedAt     DateTime?
+  lockExpiresAt DateTime? // 15 min, renewed by heartbeat while active (assumption A4)
+
+  // --- Fencing token (correctness) ------------------------------------------
+  // Every write: UPDATE ... WHERE id=? AND version=? SET version=version+1.
+  // A stale tab whose lease expired fails with 409 instead of overwriting.
+  version Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  patient    Patient   @relation(fields: [patientId], references: [id])
+  payer      Payer     @relation(fields: [payerId], references: [id])
+  procedure  Procedure @relation(fields: [procedureId], references: [id])
+  assignedTo Staff?    @relation("ClaimAssignee", fields: [assignedToId], references: [id])
+  lockedBy   Staff?    @relation("ClaimLocker", fields: [lockedById], references: [id])
+
+  documents  ClaimDocument[]
+  fields     ExtractedField[]
+  events     ClaimEvent[]
+  clocks     SlaClock[]
+  queries    TpaQuery[]
+  snapshots  RuleSnapshot[]
+  overrides  GapOverride[]
+  doctorLinks DoctorVerification[]
+  deductions Deduction[]
+
+  @@index([status, payerId])
+  @@index([lockExpiresAt])
+}
+
+model ClaimDocument {
+  id         String     @id @default(cuid())
+  claimId    String
+  stage      ClaimStage @default(PRE_AUTH)
+  fileKey    String     // object-storage key, never a public URL
+  fileName   String
+  mimeType   String     // allow-list: pdf, jpeg, png
+  sizeBytes  Int        // enforced limit, e.g. 10 MB
+  /// Duplicate detection: same file in same claim is rejected.
+  sha256     String
+  pageCount  Int?
+  uploadedById String
+  uploadedAt DateTime   @default(now())
+
+  // --- Slotting --------------------------------------------------------------
+  slotTypeId   String?  // final slot (null = Unsorted)
+  aiTypeId     String?  // what the AI suggested
+  slotState    SlotState @default(UNSORTED)
+  confirmedById String?
+  confirmedAt  DateTime?
+
+  // --- Confidence (simplified & honest) -------------------------------------
+  // confidence = w1 * modelStatedConfidence + w2 * lexicalKeywordScore
+  // Weights are ASSUMPTIONS, tuned on the labelled synthetic seed set.
+  modelConfidence   Float?
+  lexicalScore      Float?
+  compositeConfidence Float?
+  /// Thresholds (e.g. >= 0.85 bulk-confirmable, < 0.75 needs doctor/manual).
+  needsDoctorCheck  Boolean @default(false)
+
+  // --- Recency + integrity ---------------------------------------------------
+  documentDate     DateTime? // extracted report date, used by maxAgeHours rules
+  patientMismatch  Boolean   @default(false) // name / policy number differs from claim
+  processing       ProcessingState @default(PENDING)
+  failureReason    String?
+
+  claim       Claim         @relation(fields: [claimId], references: [id])
+  uploadedBy  Staff         @relation("DocUploader", fields: [uploadedById], references: [id])
+  confirmedBy Staff?        @relation("DocConfirmer", fields: [confirmedById], references: [id])
+  slotType    DocumentType? @relation("FinalType", fields: [slotTypeId], references: [id])
+  aiType      DocumentType? @relation("AiType", fields: [aiTypeId], references: [id])
+
+  pages       DocumentPage[]
+  fields      ExtractedField[]
+  aiRuns      AiRun[]
+  doctorLinks DoctorVerification[]
+
+  @@unique([claimId, sha256])
+  @@index([claimId, slotState])
+}
+
+/// Page-level index with provenance (replaces the "OKF" label).
+model DocumentPage {
+  id          String @id @default(cuid())
+  documentId  String
+  pageNum     Int
+  semanticType String? // letterhead | lab_table | prescription | signature_block ...
+  ocrText     String?
+  ocrQuality  Float?
+  structured  Json?
+
+  document ClaimDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, pageNum])
+}
+
+/// Per-field confirmation required by the brief. Pre-auth fields pre-filled:
+///   patient_name, age, gender, policy_number, member_id, admission_date,
+///   provisional_diagnosis, procedure, treating_doctor, estimated_cost,
+///   expected_stay_days, room_type
+model ExtractedField {
+  id          String      @id @default(cuid())
+  claimId     String
+  fieldKey    String
+  value       String
+  sourceDocId String?
+  pageNum     Int?
+  snippet     String?     // exact quoted text shown beside the value
+  confidence  Float?
+  status      FieldStatus @default(SUGGESTED)
+  confirmedById String?
+  confirmedAt DateTime?
+  updatedAt   DateTime    @updatedAt
+
+  claim       Claim          @relation(fields: [claimId], references: [id])
+  sourceDoc   ClaimDocument? @relation(fields: [sourceDocId], references: [id])
+  confirmedBy Staff?         @relation("FieldConfirmer", fields: [confirmedById], references: [id])
+
+  @@unique([claimId, fieldKey])
+}
+
+// ----------------------------------------------------------------------------
+// TIMELINE, CLOCKS, QUERIES
+// ----------------------------------------------------------------------------
+
+/// Stage-aware event stream. The UI timeline is derived from this, so queries
+/// and enhancements appear as events instead of fake linear stages.
+model ClaimEvent {
+  id         String     @id @default(cuid())
+  claimId    String
+  type       EventType
+  actorType  ClockOwner // HOSPITAL | PAYER
+  actorId    String?
+  occurredAt DateTime   @default(now())
+  payload    Json?
+
+  claim Claim  @relation(fields: [claimId], references: [id])
+  actor Staff? @relation(fields: [actorId], references: [id])
+
+  @@index([claimId, occurredAt])
+}
+
+/// Dual-clock telemetry. dueAt is computed SERVER-SIDE from startedAt + SLA;
+/// the browser only renders (dueAt - now), it never owns the state.
+/// Hospital delay = sum of HOSPITAL clocks; payer latency = PAYER clocks.
+model SlaClock {
+  id        String     @id @default(cuid())
+  claimId   String
+  kind      ClockKind
+  owner     ClockOwner
+  startedAt DateTime
+  dueAt     DateTime
+  stoppedAt DateTime?
+  queryId   String?    // set when kind = QUERY_REPLY
+
+  claim Claim @relation(fields: [claimId], references: [id])
+
+  @@index([claimId, kind])
+  @@index([dueAt, stoppedAt])
+}
+
+model TpaQuery {
+  id            String     @id @default(cuid())
+  claimId       String
+  rawSubject    String
+  rawBody       String     // always shown below the summary
+  receivedAt    DateTime
+
+  // AI output (never authoritative)
+  aiSummary         String?
+  aiRequestedDocs   String[]
+  aiDeadlineText    String?   // e.g. "within 24 hours"
+  aiDeadlineAt      DateTime? // parsed suggestion
+
+  // Authoritative deadline
+  deadlineAt        DateTime
+  deadlineSource    DeadlineSource
+  deadlineConfirmedById String?
+
+  state       QueryState @default(OPEN)
+  replyDraft  String?
+  repliedAt   DateTime?
+  repliedById String?     // reply is "sent" manually (mocked); nothing auto-sent
+
+  claim Claim @relation(fields: [claimId], references: [id])
+
+  @@index([state, deadlineAt])
+}
+
+// ----------------------------------------------------------------------------
+// DOCTOR MOBILE APPROVAL
+// ----------------------------------------------------------------------------
+
+/// Single-use, short-lived, claim-scoped link. Only a HASH of the token is stored.
+/// Doctor must pass a light check (phone last-4 / OTP, mocked) before PHI renders.
+/// Delivery via WhatsApp/SMS is MOCKED in this build (link shown to the desk).
+model DoctorVerification {
+  id            String          @id @default(cuid())
+  tokenHash     String          @unique
+  claimId       String
+  documentId    String
+  doctorId      String
+  expiresAt     DateTime        // e.g. 24h
+  usedAt        DateTime?
+  verifyHash    String?         // hashed phone last-4 / OTP
+  failedAttempts Int            @default(0)
+  state         DoctorLinkState @default(PENDING)
+  noteText      String?         // doctor-confirmed diagnosis text
+  decidedAt     DateTime?
+  createdAt     DateTime        @default(now())
+
+  claim    Claim         @relation(fields: [claimId], references: [id])
+  document ClaimDocument @relation(fields: [documentId], references: [id])
+  doctor   Staff         @relation(fields: [doctorId], references: [id])
+}
+
+// ----------------------------------------------------------------------------
+// DASHBOARD DATA
+// ----------------------------------------------------------------------------
+
+/// Real deductions by reason (dashboard). "Deductions Prevented" is shown as an
+/// ESTIMATE: gaps cleared before dispatch x avg claim x 0.8% — labelled as such.
+model Deduction {
+  id        String          @id @default(cuid())
+  claimId   String
+  reason    DeductionReason
+  amount    Int
+  notedAt   DateTime        @default(now())
+
+  claim Claim @relation(fields: [claimId], references: [id])
+}
+
+// ----------------------------------------------------------------------------
+// AUDIT & AI OBSERVABILITY
+// ----------------------------------------------------------------------------
+
+/// Append-only (DPDP). In production: REVOKE UPDATE, DELETE on this table
+/// for the app role. Logs reads of patient data as well as writes.
+model AuditLog {
+  id         String   @id @default(cuid())
+  at         DateTime @default(now())
+  actorId    String?
+  actorRole  String
+  action     String   // VIEW_CLAIM, VIEW_DOC, CONFIRM_FIELD, DISPATCH, OVERRIDE, RULE_EDIT, LOGIN ...
+  entityType String
+  entityId   String
+  claimId    String?
+  ip         String?
+  userAgent  String?
+  before     Json?
+  after      Json?
+  reason     String?
+
+  actor Staff? @relation(fields: [actorId], references: [id])
+
+  @@index([claimId, at])
+  @@index([actorId, at])
+}
+
+/// Every model call is logged: powers retries, failure analysis and the
+/// measured-accuracy report on the synthetic labelled set.
+model AiRun {
+  id         String      @id @default(cuid())
+  kind       AiRunKind
+  documentId String?
+  queryId    String?
+  model      String
+  promptVersion String
+  status     AiRunStatus
+  latencyMs  Int?
+  attempt    Int         @default(1)
+  errorCode  String?
+  createdAt  DateTime    @default(now())
+
+  document ClaimDocument? @relation(fields: [documentId], references: [id])
+
+  @@index([kind, status])
+}
