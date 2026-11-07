@@ -45,8 +45,8 @@ export function Navbar() {
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <div className="text-sm font-semibold text-slate-900 leading-tight">Cashless Claims OS</div>
-              <div className="text-[11px] text-slate-500 leading-none">Company A Hospital · Nashik</div>
+              <div className="text-lg font-semibold text-slate-900 leading-tight">Company A Hospital</div>
+              <div className="text-[11px] text-slate-500 leading-none">Nashik</div>
             </div>
           </Link>
 
