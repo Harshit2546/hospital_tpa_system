@@ -1,53 +1,52 @@
 # Project Progress & Active State
 
-## Current Status: Functional Core & UI Complete · Testing & Enhancements Active
+## Current Status: Core OS Built, Tested (36/36) & Synced to GitHub · Ready for Enhancement
 
-### What Was Completed
-1. **Deterministic Rules & Gap Engine**:
-   - 4-tier scope inheritance resolver (`src/engine/rules.ts`)
-   - Gap computation checking `minCount`, `maxAgeHours` recency, and `patientMismatch` (`src/engine/gaps.ts`)
-   - 36/36 unit tests passing in Vitest (`npm test`) in <400ms.
-2. **Security & Guardrail Engines**:
-   - Zero-LLM server dispatch gatekeeper + SHA-256 `RuleSnapshot` freezing (`src/engine/dispatch.ts`)
-   - Single-use 24h doctor link token validation + 5-attempt PIN lockout (`src/lib/doctor-link.ts`)
-   - Dual-clock telemetry for hospital delay vs payer latency (`src/lib/sla-clock.ts`)
-   - Ingestion security: magic-byte inspection, 15MB size limit, SHA-256 deduplication (`src/lib/file-pipeline.ts`)
-3. **UI / UX Architecture**:
-   - Design tokens, Inter system typography, Sonner micro-toasts (`src/app/globals.css`, `layout.tsx`)
-   - Operations Navbar with live IST clock and Executive/Desk Head role toggle (`src/components/Navbar.tsx`)
-   - Screen 1: Claims Operations Hub with financial telemetry cards (`src/app/claims/page.tsx`)
-   - Screen 2 & 3: Interactive Slotting Station with `@dnd-kit` drag-and-drop & pre-auth field verification (`src/components/SlottingStation.tsx`, `src/app/claims/[id]/docs/page.tsx`)
-   - Screen 5: Urgency-sorted TPA Query Inbox with AI summary & auto-reply drafter (`src/app/queries/page.tsx`)
-   - Screen 6: Scope Inheritance Rules Matrix with live WYSIWYG checklist simulator (`src/app/admin/rules/page.tsx`)
-   - Screen 7: Doctor Mobile Approval portal with light PIN check (`src/app/doctor/sign/[token]/page.tsx`)
-   - Feature: "Attention Needed" quick-filter to collapse confirmed files and focus on unconfirmed ones.
-4. **Git Repository & Documentation**:
-   - 16 clean atomic commits on branch `main`.
-   - Comprehensive `README.md` with system design diagrams and test verification.
-
----
-
-### Dead-Ends & Failures Encountered (And How They Were Solved)
-1. **Google Fonts Build Failure in Sandbox**:
-   - *Attempt*: `next/font/google` tried to fetch `Inter` from `fonts.googleapis.com` during `next build`.
-   - *Failure*: Sandbox blocked outbound external font downloads, causing `getaddrinfo ENOTFOUND`.
-   - *Fix*: Replaced `next/font/google` with local system font stack in `globals.css` (`font-sans antialiased`). Build succeeded with zero external network dependency.
-2. **Zsh Glob Collision with Next.js Dynamic Routes**:
-   - *Attempt*: `git add src/app/claims/[id]/docs/page.tsx`.
-   - *Failure*: Zsh treated `[id]` as a globbing pattern and aborted.
-   - *Fix*: Quoted dynamic route file paths: `git add "src/app/claims/[id]/docs/page.tsx"`.
-3. **Prisma Seed Property Mismatch**:
-   - *Attempt*: Seed script referenced `createdById` and `claimNumber`.
-   - *Failure*: Schema defined `updatedById` and `claimNo`.
-   - *Fix*: Aligned `prisma/seed.ts` with `prisma/schema.prisma` and excluded `prisma/` from Next.js web client tsconfig compiler.
-4. **Confidence Calculation Boundary in Vitest**:
-   - *Attempt*: Testing $0.75 - 0.84$ tier with 1 keyword match yielded $0.88$ (bulk-confirmable).
-   - *Failure*: Asserted $<0.85$ on $0.88$.
-   - *Fix*: Tuned test fixture to 2/3 keyword matches ($0.67$) at $0.82$ model confidence yielding exact $0.76$ review boundary.
+### 1. What Was Completed in This Session
+- **Full-Stack Architecture Selection**: Unified Next.js 15 (App Router, React 19, TypeScript, Prisma, Tailwind CSS, Vitest) chosen over Spring Boot + React for 9-person desk scale, shared in-memory rule engine, and DPDP India hosting simplicity.
+- **Deterministic Rules & Gap Engine**:
+  - 4-tier scope inheritance resolver (`src/engine/rules.ts`): P1 (Payer+Procedure) > P2 (Payer) > P3 (Procedure) > P4 (Global) with NOT_REQUIRED overrides.
+  - Deterministic gap engine (`src/engine/gaps.ts`): checks cardinality (`minCount`), recency windows (`maxAgeHours`, e.g. Dengue 24h platelet cutoff), and flags `PATIENT_MISMATCH`.
+  - 36/36 unit tests passing in Vitest (`npm test`) in <350ms.
+- **Security, Concurrency & Guardrail Engines**:
+  - Zero-LLM server dispatch gatekeeper + SHA-256 `RuleSnapshot` freezing (`src/engine/dispatch.ts`).
+  - 15-minute soft lease with 60s heartbeat paired with optimistic version fencing tokens (`UPDATE ... WHERE version=?` -> HTTP 409) (`src/lib/concurrency.ts`).
+  - Single-use 24h doctor link token validation + 5-attempt PIN brute-force lockout (`src/lib/doctor-link.ts`).
+  - Dual-clock telemetry for hospital delay vs payer latency with Green/Amber/Red urgency tiers (`src/lib/sla-clock.ts`).
+  - Ingestion security: magic-byte inspection (%PDF-, \x89PNG, \xFF\xD8\xFF), 15MB size limit, SHA-256 duplicate deduplication (`src/lib/file-pipeline.ts`).
+- **High-Density Clinical UI Screens**:
+  - Installed skills: `ui-ux-designer`, `tailwind-design-system`, `react-modernization`.
+  - Root layout, design tokens, Inter typography, Sonner micro-toasts (`src/app/globals.css`, `layout.tsx`).
+  - Operations Navbar with live IST clock and Executive/Desk Head role toggle (`src/components/Navbar.tsx`).
+  - Screen 1: Claims Operations Hub with financial telemetry cards (₹1,36,000 prevented) (`src/app/claims/page.tsx`).
+  - Screen 2 & 3: Interactive Slotting Station with `@dnd-kit` drag-and-drop & pre-auth field verification (`src/components/SlottingStation.tsx`, `src/app/claims/[id]/docs/page.tsx`).
+  - Screen 5: Urgency-sorted TPA Query Inbox with AI summary & auto-reply drafter (`src/app/queries/page.tsx`).
+  - Screen 6: Scope Inheritance Rules Matrix with live WYSIWYG checklist simulator (`src/app/admin/rules/page.tsx`).
+  - Screen 7: Doctor Mobile Approval portal with light PIN check (`src/app/doctor/sign/[token]/page.tsx`).
+  - Feature: "Attention Needed" quick-filter to collapse confirmed files and focus on unconfirmed ones after bulk-confirm.
+- **Multi-Tier Memory & Documentation**:
+  - Rules & Conventions: `.agent/rules.md` and `CLAUDE.md`.
+  - Active Progress Tracker: `PROGRESS.md`.
+  - Architecture Decision Records: `docs/adr/0001` through `0005`.
+  - Production `README.md` with system diagrams, benchmark cases, and test evidence.
+- **Git Repository & Remote Synchronization**:
+  - 17 atomic, sequential commits pushed to remote GitHub repository at `https://github.com/Harshit2546/hospital_tpa_system` on branch `main`.
 
 ---
 
-### Open Loops & Immediate Next Tasks
+### 2. Discarded Approaches & Dead-Ends (And Why)
+1. **Spring Boot (Java) + React**:
+   - *Discarded because*: Requires running JVM memory overhead (512MB-1GB idle) for a 9-person desk (22 claims/day), forces dual DTO/entity synchronization, and lacks unified in-memory rule sharing between server and browser admin previews.
+2. **SQLite Database**:
+   - *Discarded because*: Serverless filesystems on cloud hosts (Vercel) are ephemeral and read-only. Writes would be lost. Replaced by PostgreSQL (Mumbai region for DPDP Act 2023).
+3. **External Google Fonts CDN in Next.js Build**:
+   - *Discarded because*: `next/font/google` failed with `getaddrinfo ENOTFOUND` in isolated/offline build environments. Replaced with zero-dependency system font stack in `globals.css`.
+4. **Three-Factor Confidence Token Probabilities**:
+   - *Discarded because*: Commercial vision APIs do not consistently expose raw token log-probabilities. Replaced with an honest two-factor formula: $(0.6 \times \text{model\_conf}) + (0.4 \times \text{lexical\_keyword\_score})$.
+
+---
+
+### 3. Open Loops & Immediate Next Tasks
 - [ ] **Document Upload Dropzone**: Add a visible file picker & drag-and-drop upload zone above the Unsorted Tray in `SlottingStation.tsx` to accept real local files (`.pdf`, `.png`, `.jpg`) through the `file-pipeline.ts` security checks.
-- [ ] **Playwright E2E Test Suite**: Implement end-to-end browser tests verifying login $\rightarrow$ slotting drag $\rightarrow$ gap clearing $\rightarrow$ dispatch.
-- [ ] **Remote Push**: Connect repository to remote GitHub URL (`git remote add origin <URL> && git push -u origin main`).
+- [ ] **Playwright E2E Test Suite**: Add end-to-end browser tests verifying login -> slotting drag -> gap clearing -> dispatch.
+- [ ] **Prisma Migration**: Run `npx prisma migrate dev` against a live PostgreSQL instance when cloud credentials are provided.
