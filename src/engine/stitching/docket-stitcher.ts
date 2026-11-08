@@ -86,6 +86,15 @@ async function generateFallbackSectionPdf(label: string, text: string): Promise<
   return Buffer.from(pdfBytes);
 }
 
+function sanitizePdfText(str: string): string {
+  if (!str) return "";
+  return str
+    .replace(/₹/g, "Rs. ")
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/[–—]/g, "-");
+}
+
 /**
  * Stitches an official multi-page Pre-Authorization Submission Package with a cover sheet.
  */
@@ -239,8 +248,8 @@ export async function stitchPreAuthDocket(input: DocketStitchInput): Promise<Sti
 
     currentY -= 20;
     for (const field of input.extractedFields) {
-      coverPage.drawText(`- ${field.label}:`, { x: 50, y: currentY, size: 9, font: boldFont, color: rgb(0.3, 0.3, 0.3) });
-      coverPage.drawText(field.value, { x: 200, y: currentY, size: 9, font, color: rgb(0.1, 0.3, 0.6) });
+      coverPage.drawText(`- ${sanitizePdfText(field.label)}:`, { x: 50, y: currentY, size: 9, font: boldFont, color: rgb(0.3, 0.3, 0.3) });
+      coverPage.drawText(sanitizePdfText(field.value), { x: 200, y: currentY, size: 9, font, color: rgb(0.1, 0.3, 0.6) });
       currentY -= 15;
     }
   }

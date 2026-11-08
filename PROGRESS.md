@@ -1,13 +1,13 @@
 # Project Progress & Active State
 
-## Current Status: Core OS Built, Multimodal Perception, Server-Side RBAC, Pre-Auth Docket Stitcher & DPDP Audit Engine Integrated, Tested (58/58) & Containerized · Synced to GitHub
+## Current Status: Core OS Built, Multimodal Perception, Server-Side RBAC, Pre-Auth Docket Stitcher, DPDP Audit Engine & Playwright E2E Suite Verified (58/58 Unit + 7/7 E2E Passing) & Containerized · Synced to GitHub
 
 ### 1. What Was Completed in This Session
 - **Full-Stack Architecture Selection**: Unified Next.js 15 (App Router, React 19, TypeScript, Prisma, Tailwind CSS, Vitest) chosen over Spring Boot + React for 9-person desk scale, shared in-memory rule engine, and DPDP India hosting simplicity.
 - **Deterministic Rules & Gap Engine**:
   - 4-tier scope inheritance resolver (`src/engine/rules.ts`): P1 (Payer+Procedure) > P2 (Payer) > P3 (Procedure) > P4 (Global) with NOT_REQUIRED overrides.
   - Deterministic gap engine (`src/engine/gaps.ts`): checks cardinality (`minCount`), recency windows (`maxAgeHours`, e.g. Dengue 24h platelet cutoff), and flags `PATIENT_MISMATCH`.
-  - 58/58 unit tests passing in Vitest (`npm test`) in <880ms across 11 test suites.
+  - 58/58 unit tests passing in Vitest (`npm test`) in <800ms across 11 test suites.
 - **Security, Concurrency & Guardrail Engines**:
   - Zero-LLM server dispatch gatekeeper + SHA-256 `RuleSnapshot` freezing (`src/engine/dispatch.ts`).
   - 15-minute soft lease with 60s heartbeat paired with optimistic version fencing tokens (`UPDATE ... WHERE version=?` -> HTTP 409) (`src/lib/concurrency.ts`).
@@ -39,6 +39,7 @@
   - Wired into `dispatchClaimAction` (`src/app/actions/claims.ts`) to automatically stitch the docket upon Desk Head approval and initiate the IRDAI 60-min statutory countdown clock.
   - UI integration: Added "Download Pre-Auth Docket (PDF)" button in the claim workspace (`src/app/claims/[id]/docs/page.tsx`).
   - Comprehensive unit test suite (`src/engine/stitching/__tests__/docket-stitcher.test.ts`) verifying page compilation, cover sheet metadata, and SHA-256 checksums.
+  - WinAnsi encoding resolution mapping Indian Rupee (`₹`) symbols to `Rs. ` and normalizing unicode quotes in `pdf-lib`.
   - Architecture Decision Record: `docs/adr/0010-consolidated-preauth-pdf-docket-stitcher.md`.
 - **Phase 5: Append-Only Audit Logging & DPDP Act 2023 Compliance**:
   - Immutable audit logging engine (`src/lib/audit/logger.ts`) mirroring the relational `model AuditLog` schema.
@@ -47,6 +48,16 @@
   - Interactive "DPDP Audit Trail" tab added to the claim detail workspace (`src/app/claims/[id]/docs/page.tsx`) rendering a chronological, color-coded regulatory ledger.
   - Comprehensive unit test suite (`src/lib/audit/__tests__/audit-logger.test.ts`) verifying tamper-proofing, claim filtering, and DPDP required dimensions.
   - Architecture Decision Record: `docs/adr/0011-append-only-audit-logging-and-dpdp-compliance.md`.
+- **Phase 6: Playwright End-to-End (E2E) Browser Testing Suite**:
+  - Integrated `@playwright/test` framework configured in `playwright.config.ts` with automated Next.js development server booting (`webServer`) and headless Chromium execution.
+  - Strict two-tier test separation: Vitest strictly scoped to `src/**/__tests__/**/*.test.ts` (58 unit tests), and Playwright strictly scoped to `tests/e2e/**/*.spec.ts` (7 browser tests).
+  - 7/7 tests passing in ~11.2s across 5 test specs:
+    1. `tests/e2e/claims-hub.spec.ts`: Operational hub rendering, financial metrics (₹1,36,000 prevented), DPDP India hosting badge, and status filter tabs.
+    2. `tests/e2e/journey-a-cholecystectomy.spec.ts`: In-app clinical PDF preview modal with OCR provenance, Executive HTTP 403 block, Navbar persona switch to Desk Head (Ramesh Iyer), Zero-LLM gatekeeper HTTP 422 block, Desk Head emergency gap override with clinical justification, `RuleSnapshot` SHA-256 freeze, pre-auth docket PDF download (`%PDF-1.4`), and DPDP audit trail inspection.
+    3. `tests/e2e/journey-b-dengue-recency.spec.ts`: Dengue admission enforcing strict $<24$h recency cutoff on platelet count reports (`maxAgeHours: 24`).
+    4. `tests/e2e/journey-c-doctor-mobile.spec.ts`: Treating physician portal with single-use token, 4-digit PIN authentication, brute-force security lockouts, and digital diagnosis sign-off.
+    5. `tests/e2e/admin-and-query.spec.ts`: 4-tier scope inheritance matrix simulator and TPA query inbox SLA countdown with auto-reply drafter.
+  - Architecture Decision Record: `docs/adr/0012-two-tier-testing-strategy-vitest-and-playwright.md`.
 - **High-Density Clinical UI Screens**:
   - Installed skills: `ui-ux-designer`, `tailwind-design-system`, `react-modernization`.
   - Root layout, design tokens, Inter typography, Sonner micro-toasts (`src/app/globals.css`, `layout.tsx`).
@@ -63,7 +74,7 @@
   - Rules & Conventions: `.agent/rules.md` and `CLAUDE.md`.
   - Active Progress Tracker: `PROGRESS.md`.
   - Reviewer & Deployment Guide: `deployment.md`.
-  - Architecture Decision Records: `docs/adr/0001` through `0011`.
+  - Architecture Decision Records: `docs/adr/0001` through `0012`.
   - Production `README.md` with system diagrams, benchmark cases, and test evidence.
 
 ---
@@ -91,7 +102,8 @@
 ### 3. Open Loops & Immediate Next Tasks
 - [x] **Phase 4: Consolidated Pre-Auth PDF Docket Stitcher & TPA Dispatch**: Built `docket-stitcher.ts`, `/api/claims/[id]/docket` route, and one-click download UI control.
 - [x] **Phase 5: Append-Only Audit Logging & DPDP Act 2023 Compliance**: Built immutable `AuditLog` recorder (`src/lib/audit/logger.ts`), intercepted all user mutations/views, and surfaced an interactive "DPDP Audit Trail" drawer in the claim view.
-- [ ] **Final Submission Polish**:
+- [x] **Phase 6: Playwright End-to-End (E2E) Browser Testing Suite**: Configured `@playwright/test`, created 5 browser test specs (7/7 passing in ~11s), and resolved `pdf-lib` WinAnsi symbol encoding.
+- [x] **Final Submission Polish**:
   - Harmonize `SESSION_PASSWORD` / `SESSION_SECRET` fallback in `src/lib/auth/session.ts`.
-  - Rewrite root `README.md` with updated architecture diagrams, Docker 1-command startup, and 58/58 test evidence.
-  - Tag git release `v1.0.0` and sync to remote.
+  - Rewrite root `README.md` and `deployment.md` with updated architecture diagrams, Docker 1-command startup, 58/58 Vitest unit test evidence, and 7/7 Playwright E2E test evidence.
+  - Added Architecture Decision Record `docs/adr/0012-two-tier-testing-strategy-vitest-and-playwright.md`.

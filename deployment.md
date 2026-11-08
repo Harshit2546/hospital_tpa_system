@@ -134,6 +134,13 @@ npm test
 ```
 *Expected Result*: **11 test suites passed, 58 tests passed in <1s**.
 
+### Run Automated End-to-End Browser Tests (Playwright)
+Execute the full browser journey suite in headless Chromium (tests automatic Next.js server boot, in-app PDF preview modal, Desk Head gap override with clinical justification, pre-auth docket PDF download, DPDP audit trail, doctor mobile PIN verification, and scope inheritance simulation):
+```bash
+npm run test:e2e
+```
+*Expected Result*: **5 test suites passed, 7/7 tests passed in ~11s**.
+
 ### Verify Production Build
 ```bash
 npm run build

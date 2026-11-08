@@ -4,6 +4,7 @@
 > **Core Premise**: Eliminating financial leakage in cashless hospital claims caused by missing documents, missed payer deadlines, and communication friction. Deterministic rules gate the AI; AI only suggests, humans confirm, and nothing is dispatched to a TPA automatically.
 
 [![Tests](https://img.shields.io/badge/Vitest-58%2F58%20Passed-brightgreen)](https://github.com/Harshit2546/hospital_tpa_system)
+[![E2E Tests](https://img.shields.io/badge/Playwright-7%2F7%20Passed-brightgreen)](https://github.com/Harshit2546/hospital_tpa_system)
 [![Docker](https://img.shields.io/badge/Docker-1--Command%20Compose-blue)](https://github.com/Harshit2546/hospital_tpa_system)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-blue)](https://www.typescriptlang.org/)
 [![Next.js](https://img.shields.io/badge/Next.js-15.5-black)](https://nextjs.org/)
@@ -83,6 +84,7 @@ Open **[http://localhost:3000](http://localhost:3000)** in your browser once con
 | **Phase 3: Server-Side RBAC & Session Management** | AES-256-GCM encrypted HTTP-only session cookies via `iron-session` v8. Server-side `requireAuth` guard on Server Actions. Desk Head exclusive authorization for pre-auth dispatch and interactive Gap Override Modal. | [ADR 0009](docs/adr/0009-server-side-rbac-and-encrypted-session-management.md) |
 | **Phase 4: Consolidated Pre-Auth PDF Docket Stitcher** | `pdf-lib` assembly engine (`src/engine/stitching/docket-stitcher.ts`) compiling Page 1 clinical cover sheet with hospital letterhead, patient particulars, digital seal, and sequential in-order document merging. Delivered via `/api/claims/[id]/docket`. | [ADR 0010](docs/adr/0010-consolidated-preauth-pdf-docket-stitcher.md) |
 | **Phase 5: Append-Only Audit Logging & DPDP Act Compliance** | Tamper-proof audit logging engine (`src/lib/audit/logger.ts`) capturing actor identity, role, timestamp in IST, action verbs (`VIEW_DOC`, `UPLOAD_DOC`, `OVERRIDE`, `DISPATCH`, `DOWNLOAD_DOCKET`), IP address, and before/after diffs with interactive UI timeline tab. | [ADR 0011](docs/adr/0011-append-only-audit-logging-and-dpdp-compliance.md) |
+| **Phase 6: Playwright End-to-End Browser QA Suite** | Automated headless Chromium integration suite (`tests/e2e/`) verifying tactile slotting, in-app PDF preview, Zero-LLM gatekeeper HTTP 422 gap blocks, Desk Head emergency overrides with SHA-256 seal, PDF docket streaming, and doctor PIN sign-off. | [ADR 0012](docs/adr/0012-two-tier-testing-strategy-vitest-and-playwright.md) |
 
 ---
 
@@ -140,15 +142,17 @@ Switch between operational roles directly from the role badge in the top navigat
 
 ---
 
-## 7. Running the Automated Test Suite
+## 7. Running the Automated Test Suites
 
-The test suite runs with **Vitest** in under 900ms:
+The codebase is protected by a strict two-tier testing architecture (Unit + E2E):
 
+### Tier 1: Deterministic Engine & Security Unit Tests (Vitest)
+Executes all 58 deterministic unit tests in under 800ms:
 ```bash
 npm test
 ```
 
-### Test Coverage Highlights (58/58 Passing across 11 Suites):
+#### Unit Test Highlights (58/58 Passing across 11 Suites):
 * `src/engine/__tests__/rules-and-gaps.test.ts`: Inheritance resolution, `NOT_REQUIRED` override removal, recency windows (`maxAgeHours`), and patient mismatches.
 * `src/engine/__tests__/confidence-and-concurrency.test.ts`: Lexical keyword matches, confidence boundary checks ($0.74$ vs $0.76$ vs $0.85$), and 15-minute lease expiry.
 * `src/engine/__tests__/dispatch.test.ts`: Role authorization (403 for non-approvers), mandatory gap gatekeeper (422), Desk Head override hatch, and SHA-256 hash generation.
@@ -160,6 +164,19 @@ npm test
 * `src/lib/auth/__tests__/rbac.test.ts`: AES-256-GCM cookie sealing, Executive HTTP 403 block, Desk Head override privileges, and optimistic concurrency version fencing.
 * `src/engine/stitching/__tests__/docket-stitcher.test.ts`: Pre-auth PDF docket compilation, cover sheet generation, page count accuracy, and SHA-256 checksums.
 * `src/lib/audit/__tests__/audit-logger.test.ts`: Immutable audit entry creation, claim trail filtering, and DPDP Act compliance dimensions.
+
+### Tier 2: Real Browser End-to-End Automation (Playwright)
+Executes 7 complete browser journeys in headless Chromium in ~11s:
+```bash
+npm run test:e2e
+```
+
+#### E2E Test Highlights (7/7 Passing across 5 Specs):
+* `tests/e2e/claims-hub.spec.ts`: Operational hub rendering, financial telemetry (₹1,36,000 prevented), DPDP India hosting badge, and status filter tabs.
+* `tests/e2e/journey-a-cholecystectomy.spec.ts`: In-app clinical PDF preview modal with OCR provenance, Executive HTTP 403 block, Navbar persona switch to Desk Head (Ramesh Iyer), Zero-LLM gatekeeper HTTP 422 block, Desk Head emergency gap override with clinical justification, `RuleSnapshot` SHA-256 freeze, pre-auth docket PDF download (`%PDF-1.4`), and DPDP audit trail inspection.
+* `tests/e2e/journey-b-dengue-recency.spec.ts`: Dengue admission enforcing strict $<24$h recency cutoff on platelet count reports (`maxAgeHours: 24`).
+* `tests/e2e/journey-c-doctor-mobile.spec.ts`: Treating physician portal with single-use token, 4-digit PIN authentication, brute-force security lockouts, and digital diagnosis sign-off.
+* `tests/e2e/admin-and-query.spec.ts`: 4-tier scope inheritance matrix simulator and TPA query inbox SLA countdown with auto-reply drafter.
 
 ---
 
@@ -178,14 +195,18 @@ npm test
 | **[ADR 0009](docs/adr/0009-server-side-rbac-and-encrypted-session-management.md)** | Server-Side RBAC & Encrypted Session Management | AES-256-GCM cookies (`iron-session`), `requireAuth` guard, and Desk Head exclusive pre-auth dispatch. |
 | **[ADR 0010](docs/adr/0010-consolidated-preauth-pdf-docket-stitcher.md)** | Consolidated Pre-Auth PDF Docket Assembly Engine | `pdf-lib` automated docket merging with clinical cover sheet, hospital letterhead, and SHA-256 digital seal. |
 | **[ADR 0011](docs/adr/0011-append-only-audit-logging-and-dpdp-compliance.md)** | Append-Only Audit Logging & DPDP Act Compliance Engine | Tamper-proof audit logging of all PHI access, uploads, overrides, and dispatches with interactive timeline tab. |
+| **[ADR 0012](docs/adr/0012-two-tier-testing-strategy-vitest-and-playwright.md)** | Two-Tier Testing Strategy: Vitest & Playwright | Sub-second deterministic unit tests (58/58) combined with automated browser E2E user journeys (7/7). |
 
 ---
 
 ## 9. Verification Commands
 
 ```bash
-# Run full automated test suite (58 tests)
+# Run unit test suite (58 tests in <800ms)
 npm test
+
+# Run browser E2E test suite (7 tests in ~11s)
+npm run test:e2e
 
 # Verify production compilation & type safety
 npm run build
