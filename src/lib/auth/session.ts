@@ -39,6 +39,7 @@ export const defaultSession: UserSessionData = PRESET_PERSONAS.EXECUTIVE;
 export const sessionOptions = {
   password:
     process.env.SESSION_PASSWORD ||
+    process.env.SESSION_SECRET ||
     "complex_hospital_tpa_secret_passphrase_at_least_32_chars_2026",
   cookieName: "tpa_session",
   cookieOptions: {

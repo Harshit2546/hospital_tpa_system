@@ -95,6 +95,8 @@ Switch between operational roles directly from the role badge in the top navigat
   4. Notice the **Deterministic Gap Indicator** immediately changes from Amber to Green.
   5. Drag government ID to the ID proof slot and confirm pre-auth fields.
   6. Click **Confirm & Lock Dispatch** — witness the Zero-LLM Gatekeeper freeze the `RuleSnapshot` with SHA-256 verification.
+  7. Click **Download Pre-Auth Docket (PDF)** to open and inspect the compiled multi-page submission package with clinical cover sheet and digital seal.
+  8. Switch to the **DPDP Audit Trail** tab to observe the immutable chronological ledger of all uploads, views, and dispatches.
 
 ### Journey B: Benchmark Claim 2 — Dengue Fever Recency Cutoff (HDFC ERGO)
 - **URL**: [http://localhost:3000/claims/clm-002/docs](http://localhost:3000/claims/clm-002/docs)
@@ -126,11 +128,11 @@ Switch between operational roles directly from the role badge in the top navigat
 ## 6. Test Suite & Verification
 
 ### Run Automated Unit Tests (Vitest)
-Execute all 51 deterministic unit tests (rules engine, gap detection, SLA dual-clock, doctor link security, file pipeline magic-bytes, storage adapter, multimodal vision extractor, and server-side RBAC session management):
+Execute all 58 deterministic unit tests (rules engine, gap detection, SLA dual-clock, doctor link security, file pipeline magic-bytes, storage adapter, multimodal vision extractor, server-side RBAC session management, pre-auth docket stitcher, and DPDP audit logging):
 ```bash
 npm test
 ```
-*Expected Result*: **9 test suites passed, 51 tests passed in <1s**.
+*Expected Result*: **11 test suites passed, 58 tests passed in <1s**.
 
 ### Verify Production Build
 ```bash
