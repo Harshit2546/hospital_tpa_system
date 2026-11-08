@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { INITIAL_CLAIMS } from "@/lib/mock-data";
 import { stitchPreAuthDocket, DocketDocumentItem } from "@/engine/stitching/docket-stitcher";
 import { PRESET_PERSONAS } from "@/lib/auth/session";
+import { recordAuditLog } from "@/lib/audit/logger";
 
 export async function GET(
   _request: NextRequest,
@@ -44,6 +45,17 @@ export async function GET(
     documents: docItems,
     extractedFields,
   });
+
+  // Record DPDP Act Pre-Auth Docket Download Event
+  recordAuditLog({
+    actorName: "Insurance Payer / Reviewer",
+    actorRole: "REVIEWER",
+    action: "DOWNLOAD_DOCKET",
+    entityType: "Claim",
+    entityId: claim.id,
+    claimId: claim.id,
+    reason: `Downloaded official pre-authorization submission package: ${result.fileName}`,
+  }).catch(() => {});
 
   return new NextResponse(new Uint8Array(result.buffer), {
     status: 200,

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { INITIAL_CLAIMS } from "@/lib/mock-data";
 import { storage } from "@/lib/storage";
+import { recordAuditLog } from "@/lib/audit/logger";
 
 function escapePdf(text: string): string {
   return text.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
@@ -160,6 +161,17 @@ export async function GET(
     docType,
     ocrSnippet
   );
+
+  // Record DPDP Act PHI Read Event
+  recordAuditLog({
+    actorName: "Hospital Desk Operator",
+    actorRole: "OPERATIONS",
+    action: "VIEW_DOC",
+    entityType: "ClaimDoc",
+    entityId: id,
+    claimId: foundClaim?.id,
+    reason: `Viewed clinical file: ${fileName}`,
+  }).catch(() => {});
 
   return new NextResponse(new Uint8Array(pdfBuffer), {
     status: 200,

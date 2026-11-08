@@ -6,6 +6,7 @@ import { computeChecklistGaps, GapComputationResult } from "@/engine/gaps";
 import { validateClaimDispatch, DispatchValidationOutput } from "@/engine/dispatch";
 import { ResolvedChecklistRule, ConfirmedDocument } from "@/engine/rules";
 import { stitchPreAuthDocket } from "@/engine/stitching/docket-stitcher";
+import { recordAuditLog } from "@/lib/audit/logger";
 import { revalidatePath } from "next/cache";
 
 export interface DispatchActionResult {
@@ -226,6 +227,26 @@ export async function dispatchClaimAction(params: {
     // Graceful fallback: docket will be generated dynamically on route demand
   }
 
+  // Record DPDP Act Dispatch Audit Entry
+  await recordAuditLog({
+    actorId: session.userId,
+    actorName: session.name,
+    actorRole: session.role,
+    action: "DISPATCH",
+    entityType: "Claim",
+    entityId: claimId,
+    claimId,
+    after: {
+      status: "PRE_AUTH_SENT",
+      version: claim.version,
+      rulesHash: validation.ruleSnapshot?.rulesHash,
+      isOverridden: validation.isOverridden,
+    },
+    reason:
+      overrideReason ||
+      "Pre-authorization approved and dispatched under standard checklist compliance.",
+  });
+
   revalidatePath("/claims");
   revalidatePath(`/claims/${claimId}/docs`);
 
@@ -273,6 +294,18 @@ export async function overrideGapAction(params: {
       error: "A valid clinical override rationale must be at least 10 characters long.",
     };
   }
+
+  // Record DPDP Act Override Audit Entry
+  await recordAuditLog({
+    actorId: session.userId,
+    actorName: session.name,
+    actorRole: session.role,
+    action: "OVERRIDE",
+    entityType: "GapItem",
+    entityId: gapDocTypeId,
+    claimId: params.claimId,
+    reason: overrideReason,
+  });
 
   return {
     success: true,

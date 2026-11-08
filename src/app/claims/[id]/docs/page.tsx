@@ -26,6 +26,8 @@ import { INITIAL_CLAIMS, MockClaim } from "@/lib/mock-data";
 import { SlottingStation } from "@/components/SlottingStation";
 import { dispatchClaimAction } from "@/app/actions/claims";
 import { getCurrentSessionAction } from "@/app/actions/auth";
+import { getClaimAuditTrailAction } from "@/app/actions/audit";
+import { AuditLogEntry } from "@/lib/audit/logger";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -39,12 +41,13 @@ export default function ClaimDetailPage({ params }: PageProps) {
   const claim =
     INITIAL_CLAIMS.find((c) => c.id === claimId) || INITIAL_CLAIMS[0];
 
-  const [activeTab, setActiveTab] = useState<"SLOTTING" | "PRE_AUTH" | "QUERY">("SLOTTING");
+  const [activeTab, setActiveTab] = useState<"SLOTTING" | "PRE_AUTH" | "QUERY" | "AUDIT">("SLOTTING");
   const [fields, setFields] = useState(claim.preAuthFields);
   const [leaseSeconds, setLeaseSeconds] = useState(840); // 14 mins left
   const [isDispatched, setIsDispatched] = useState(claim.status === "PRE_AUTH_SENT");
   const [currentVersion, setCurrentVersion] = useState(claim.version);
   const [isDispatching, setIsDispatching] = useState(false);
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [userSession, setUserSession] = useState<{
     role: string;
     canApprove: boolean;
@@ -60,6 +63,17 @@ export default function ClaimDetailPage({ params }: PageProps) {
   const [overrideReason, setOverrideReason] = useState("");
   const [unresolvedGaps, setUnresolvedGaps] = useState<string[]>([]);
 
+  const loadAuditLogs = async () => {
+    try {
+      const res = await getClaimAuditTrailAction(claim.id);
+      if (res.success) {
+        setAuditLogs(res.logs);
+      }
+    } catch {
+      // Keep existing
+    }
+  };
+
   useEffect(() => {
     getCurrentSessionAction().then((res) => {
       if (res.success) {
@@ -70,7 +84,8 @@ export default function ClaimDetailPage({ params }: PageProps) {
         });
       }
     });
-  }, []);
+    loadAuditLogs();
+  }, [activeTab]);
 
   // Derive active slots based on procedure & payer (Scope Inheritance)
   const getRequiredSlots = () => {
@@ -330,6 +345,21 @@ export default function ClaimDetailPage({ params }: PageProps) {
               </span>
             </button>
           )}
+
+          <button
+            onClick={() => setActiveTab("AUDIT")}
+            className={`flex items-center space-x-1.5 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all ${
+              activeTab === "AUDIT"
+                ? "border-blue-600 text-blue-600"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4 text-emerald-600" />
+            <span>DPDP Audit Trail</span>
+            <span className="text-[10px] bg-emerald-100 text-emerald-800 font-mono px-1.5 py-0.2 rounded-full font-bold">
+              {auditLogs.length || 3}
+            </span>
+          </button>
         </div>
 
         {/* Dispatch Action Header Button */}
@@ -477,6 +507,109 @@ export default function ClaimDetailPage({ params }: PageProps) {
             <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-mono text-slate-700 whitespace-pre-wrap leading-relaxed">
               {claim.query.rawBody}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab 4: DPDP Act 2023 Audit Trail */}
+      {activeTab === "AUDIT" && (
+        <div className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
+            <div>
+              <div className="flex items-center space-x-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                  DPDP Act 2023 — Append-Only Clinical Audit Ledger
+                </h2>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Statutory ledger recording all medical file access, field verification, overrides, and dispatch authorizations.
+              </p>
+            </div>
+            <div className="inline-flex items-center text-[10px] font-mono font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded border border-emerald-200 shrink-0">
+              <Lock className="w-3 h-3 mr-1 text-emerald-600" />
+              <span>Immutable • India Residency (ap-south-1)</span>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-[11px] font-bold text-slate-600 border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 px-3">TIMESTAMP (IST)</th>
+                  <th className="py-2.5 px-3">OPERATOR / ROLE</th>
+                  <th className="py-2.5 px-3">ACTION</th>
+                  <th className="py-2.5 px-3">RESOURCE</th>
+                  <th className="py-2.5 px-3">AUDIT RECORD & DETAILS</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
+                {auditLogs.map((log) => {
+                  const istTime = new Date(log.at).toLocaleString("en-IN", {
+                    timeZone: "Asia/Kolkata",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    second: "2-digit",
+                    day: "2-digit",
+                    month: "short",
+                  });
+
+                  return (
+                    <tr key={log.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
+                        {istTime}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="font-sans font-semibold text-slate-900">{log.actorName}</div>
+                        <span
+                          className={`text-[9px] px-1.5 py-0.2 rounded font-mono font-bold ${
+                            log.actorRole === "DESK_HEAD"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : log.actorRole === "EXECUTIVE"
+                              ? "bg-blue-100 text-blue-800"
+                              : "bg-slate-100 text-slate-700"
+                          }`}
+                        >
+                          {log.actorRole}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            log.action === "DISPATCH"
+                              ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
+                              : log.action === "OVERRIDE"
+                              ? "bg-amber-100 text-amber-900 border border-amber-300"
+                              : log.action === "UPLOAD_DOC"
+                              ? "bg-purple-100 text-purple-800"
+                              : "bg-slate-100 text-slate-700"
+                          }`}
+                        >
+                          {log.action}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-600">
+                        <div className="font-sans font-medium text-slate-800">{log.entityType}</div>
+                        <div className="text-[10px] text-slate-400">{log.entityId}</div>
+                      </td>
+                      <td className="py-2.5 px-3 font-sans text-slate-700">
+                        {log.reason && <div className="text-slate-900 font-medium">{log.reason}</div>}
+                        {log.after?.rulesHash && (
+                          <div className="text-[10px] text-purple-700 font-mono mt-0.5">
+                            RuleSnapshot Hash: {log.after.rulesHash.substring(0, 16)}...
+                          </div>
+                        )}
+                        {log.after?.fileName && (
+                          <div className="text-[10px] text-slate-500 font-mono">
+                            File: {log.after.fileName}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

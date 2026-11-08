@@ -5,6 +5,7 @@ import { ClaimDoc } from "@/lib/mock-data";
 import { storage } from "@/lib/storage";
 import { extractClinicalDocument } from "@/engine/extraction/vision-extractor";
 import { requireAuth, RbacError } from "@/lib/auth/rbac";
+import { recordAuditLog } from "@/lib/audit/logger";
 
 export interface UploadActionResult {
   success: boolean;
@@ -20,8 +21,9 @@ export async function uploadDocumentAction(
   formData: FormData
 ): Promise<UploadActionResult> {
   // 1. Enforce Server-Side RBAC: Desk staff only
+  let session;
   try {
-    await requireAuth({ allowedRoles: ["EXECUTIVE", "DESK_HEAD"] });
+    session = await requireAuth({ allowedRoles: ["EXECUTIVE", "DESK_HEAD"] });
   } catch (err) {
     if (err instanceof RbacError) {
       return { success: false, statusCode: err.statusCode, error: err.message };
@@ -91,6 +93,25 @@ export async function uploadDocumentAction(
     pageNumber: 1,
     fileUrl: `/api/documents/${docId}/view`,
   };
+
+  // Record DPDP Act Audit Event
+  await recordAuditLog({
+    actorId: session.userId,
+    actorName: session.name,
+    actorRole: session.role,
+    action: "UPLOAD_DOC",
+    entityType: "ClaimDoc",
+    entityId: docId,
+    claimId,
+    after: {
+      fileName: file.name,
+      fileSize: file.size,
+      mimeType: validation.detectedMimeType,
+      sha256: validation.sha256,
+      suggestedDocTypeId: extraction.suggestedDocTypeId,
+    },
+    reason: `Document uploaded and classified as ${extraction.suggestedDocTypeId || "UNSORTED"}`,
+  });
 
   return {
     success: true,
