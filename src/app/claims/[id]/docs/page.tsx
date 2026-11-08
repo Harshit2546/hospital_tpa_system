@@ -363,6 +363,19 @@ export default function ClaimDetailPage({ params }: PageProps) {
                 : "Authorize Dispatch to TPA"}
             </span>
           </button>
+
+          {isDispatched && (
+            <a
+              href={`/api/claims/${claim.id}/docket`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-md text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100 transition-colors shadow-sm"
+              title="Download compiled multi-page pre-auth package with cover sheet"
+            >
+              <FileCheck2 className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Download Pre-Auth Docket (PDF)</span>
+            </a>
+          )}
         </div>
       </div>
 

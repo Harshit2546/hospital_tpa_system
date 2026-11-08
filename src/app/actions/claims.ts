@@ -5,6 +5,7 @@ import { INITIAL_CLAIMS } from "@/lib/mock-data";
 import { computeChecklistGaps, GapComputationResult } from "@/engine/gaps";
 import { validateClaimDispatch, DispatchValidationOutput } from "@/engine/dispatch";
 import { ResolvedChecklistRule, ConfirmedDocument } from "@/engine/rules";
+import { stitchPreAuthDocket } from "@/engine/stitching/docket-stitcher";
 import { revalidatePath } from "next/cache";
 
 export interface DispatchActionResult {
@@ -14,6 +15,8 @@ export interface DispatchActionResult {
   error?: string;
   isOverridden?: boolean;
   newVersion?: number;
+  docketUrl?: string;
+  docketPageCount?: number;
   ruleSnapshot?: {
     rulesHash: string;
     resolvedJson: string;
@@ -181,6 +184,48 @@ export async function dispatchClaimAction(params: {
   claim.status = "PRE_AUTH_SENT";
   claim.reviewState = "APPROVED_TO_SEND";
 
+  // 8. Compile consolidated multi-page Pre-Auth PDF Docket
+  const docketDocs = claim.documents
+    .filter((d) => d.slotState === "CONFIRMED" || d.docTypeId !== null)
+    .map((d) => ({
+      id: d.id,
+      docTypeId: d.docTypeId || "GENERAL",
+      docTypeLabel: d.docTypeId?.replace(/_/g, " ") || "Supporting Document",
+      fileName: d.fileName,
+      documentDate: d.documentDate,
+    }));
+
+  let docketPageCount = 1;
+  const docketUrl = `/api/claims/${claimId}/docket`;
+
+  try {
+    const docketResult = await stitchPreAuthDocket({
+      claimId: claim.id,
+      claimNumber: claim.claimNumber,
+      patientName: claim.patientName,
+      patientAge: claim.patientAge,
+      patientGender: claim.patientGender,
+      policyNumber: claim.policyNumber,
+      memberId: claim.memberId,
+      payerName: claim.payerName,
+      procedureName: claim.procedureName,
+      benchmarkCost: claim.benchmarkCost,
+      authorizerName: session.name,
+      authorizerRole: "Insurance Desk Head",
+      ruleSnapshotHash:
+        validation.ruleSnapshot?.rulesHash ||
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      documents: docketDocs,
+      extractedFields: claim.preAuthFields.map((f) => ({
+        label: f.label,
+        value: f.value,
+      })),
+    });
+    docketPageCount = docketResult.pageCount;
+  } catch {
+    // Graceful fallback: docket will be generated dynamically on route demand
+  }
+
   revalidatePath("/claims");
   revalidatePath(`/claims/${claimId}/docs`);
 
@@ -189,6 +234,8 @@ export async function dispatchClaimAction(params: {
     statusCode: 200,
     isOverridden: validation.isOverridden,
     newVersion: claim.version,
+    docketUrl,
+    docketPageCount,
     ruleSnapshot: validation.ruleSnapshot,
     message: validation.isOverridden
       ? `Pre-authorization approved with Desk Head override by ${session.name}. RuleSnapshot frozen.`
