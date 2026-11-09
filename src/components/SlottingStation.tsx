@@ -27,11 +27,13 @@ import {
 import { toast } from "sonner";
 import confetti from "canvas-confetti";
 import { ClaimDoc } from "@/lib/mock-data";
-import { uploadDocumentAction } from "@/app/actions/documents";
+import { uploadDocumentAction, slotDocumentAction } from "@/app/actions/documents";
 
 interface SlottingStationProps {
   claimId: string;
-  initialDocuments: ClaimDoc[];
+  initialDocuments?: ClaimDoc[];
+  documents?: ClaimDoc[];
+  onDocumentsChange?: (docs: ClaimDoc[]) => void;
   requiredSlots: {
     docTypeId: string;
     label: string;
@@ -582,12 +584,30 @@ function DocumentPreviewModal({
 export function SlottingStation({
   claimId,
   initialDocuments,
+  documents: propDocuments,
+  onDocumentsChange,
   requiredSlots,
 }: SlottingStationProps) {
-  const [documents, setDocuments] = useState<ClaimDoc[]>(initialDocuments);
+  const [internalDocs, setInternalDocs] = useState<ClaimDoc[]>(
+    propDocuments || initialDocuments || []
+  );
   const [activeDragDoc, setActiveDragDoc] = useState<ClaimDoc | null>(null);
   const [filterMode, setFilterMode] = useState<"ALL" | "UNCONFIRMED_ONLY">("ALL");
   const [previewDoc, setPreviewDoc] = useState<ClaimDoc | null>(null);
+
+  // Sync internal state when parent updates documents
+  React.useEffect(() => {
+    if (propDocuments) {
+      setInternalDocs(propDocuments);
+    }
+  }, [propDocuments]);
+
+  const documents = propDocuments || internalDocs;
+
+  const updateDocuments = (newDocs: ClaimDoc[]) => {
+    setInternalDocs(newDocs);
+    onDocumentsChange?.(newDocs);
+  };
 
   const unconfirmedCount = documents.filter((d) => d.slotState !== "CONFIRMED").length;
 
@@ -609,27 +629,38 @@ export function SlottingStation({
     const targetSlotId = over.id as string;
 
     if (targetSlotId === "UNSORTED_TRAY") {
-      setDocuments((prev) =>
-        prev.map((d) =>
-          d.id === docId ? { ...d, docTypeId: null, slotState: "UNSORTED" } : d
-        )
+      const updated = documents.map((d) =>
+        d.id === docId ? { ...d, docTypeId: null, slotState: "UNSORTED" as const } : d
       );
+      updateDocuments(updated);
       toast.info("Document moved to Unsorted Tray");
+      slotDocumentAction({
+        claimId,
+        docId,
+        targetSlotId: null,
+        slotState: "UNSORTED",
+      }).catch((err) => console.error("Slot persistence error:", err));
       return;
     }
 
-    setDocuments((prev) =>
-      prev.map((d) =>
-        d.id === docId
-          ? { ...d, docTypeId: targetSlotId, slotState: "CONFIRMED" }
-          : d
-      )
+    const updated = documents.map((d) =>
+      d.id === docId
+        ? { ...d, docTypeId: targetSlotId, slotState: "CONFIRMED" as const }
+        : d
     );
+    updateDocuments(updated);
 
     const targetSlot = requiredSlots.find((s) => s.docTypeId === targetSlotId);
     toast.success(`Slotted to ${targetSlot?.label || "Checklist"}`, {
       description: "Document confirmed and gap updated in real-time.",
     });
+
+    slotDocumentAction({
+      claimId,
+      docId,
+      targetSlotId,
+      slotState: "CONFIRMED",
+    }).catch((err) => console.error("Slot persistence error:", err));
 
     setTimeout(() => {
       confetti({
@@ -641,10 +672,21 @@ export function SlottingStation({
   };
 
   const handleConfirmDoc = (docId: string) => {
-    setDocuments((prev) =>
-      prev.map((d) => (d.id === docId ? { ...d, slotState: "CONFIRMED" } : d))
+    const doc = documents.find((d) => d.id === docId);
+    const updated = documents.map((d) =>
+      d.id === docId ? { ...d, slotState: "CONFIRMED" as const } : d
     );
+    updateDocuments(updated);
     toast.success("Document confirmed by executive");
+
+    if (doc) {
+      slotDocumentAction({
+        claimId,
+        docId,
+        targetSlotId: doc.docTypeId,
+        slotState: "CONFIRMED",
+      }).catch((err) => console.error("Slot confirm error:", err));
+    }
   };
 
   const handleBulkConfirm = () => {
@@ -660,7 +702,16 @@ export function SlottingStation({
     const updated = documents.map((d) =>
       d.compositeConfidence >= 0.85 ? { ...d, slotState: "CONFIRMED" as const } : d
     );
-    setDocuments(updated);
+    updateDocuments(updated);
+
+    for (const doc of highConfUnconfirmed) {
+      slotDocumentAction({
+        claimId,
+        docId: doc.id,
+        targetSlotId: doc.docTypeId,
+        slotState: "CONFIRMED",
+      }).catch((err) => console.error("Bulk slot confirm error:", err));
+    }
 
     const remainingUnconfirmed = updated.filter((d) => d.slotState !== "CONFIRMED").length;
 
@@ -741,7 +792,7 @@ export function SlottingStation({
                   .filter((hash): hash is string => typeof hash === "string")
               }
               onDocumentUploaded={(newDoc) => {
-                setDocuments((prev) => [newDoc, ...prev]);
+                updateDocuments([newDoc, ...documents]);
               }}
             />
             <UnsortedTray

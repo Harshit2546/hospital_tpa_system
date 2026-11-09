@@ -110,8 +110,9 @@ export async function dispatchClaimAction(params: {
   claimId: string;
   clientVersion?: number;
   overrideReason?: string | null;
+  clientDocuments?: Array<{ id: string; docTypeId: string | null; slotState: string }>;
 }): Promise<DispatchActionResult> {
-  const { claimId, clientVersion, overrideReason } = params;
+  const { claimId, clientVersion, overrideReason, clientDocuments } = params;
 
   // 1. RBAC Check: Only Desk Head can authorize dispatch
   let session;
@@ -148,7 +149,18 @@ export async function dispatchClaimAction(params: {
     };
   }
 
-  // 5. Evaluate deterministic gaps
+  // 5. Synchronize any client-supplied document slot state
+  if (clientDocuments && clientDocuments.length > 0) {
+    for (const cDoc of clientDocuments) {
+      const match = claim.documents.find((d) => d.id === cDoc.id);
+      if (match) {
+        match.docTypeId = cDoc.docTypeId;
+        match.slotState = cDoc.slotState as any;
+      }
+    }
+  }
+
+  // 6. Evaluate deterministic gaps
   const resolvedRules = deriveRulesForClaim(claim.procedureName);
   const confirmedDocs: ConfirmedDocument[] = claim.documents
     .filter((d) => d.slotState === "CONFIRMED" && d.docTypeId)

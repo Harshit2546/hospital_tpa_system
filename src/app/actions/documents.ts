@@ -1,7 +1,8 @@
 "use server";
 
 import { validateUploadedDocument, MAX_FILE_SIZE_BYTES } from "@/lib/file-pipeline";
-import { ClaimDoc } from "@/lib/mock-data";
+import { ClaimDoc, INITIAL_CLAIMS } from "@/lib/mock-data";
+import { prisma } from "@/lib/prisma";
 import { storage } from "@/lib/storage";
 import { extractClinicalDocument } from "@/engine/extraction/vision-extractor";
 import { requireAuth, RbacError } from "@/lib/auth/rbac";
@@ -94,6 +95,12 @@ export async function uploadDocumentAction(
     fileUrl: `/api/documents/${docId}/view`,
   };
 
+  // Persist newly uploaded document to in-memory store and live database
+  const targetClaim = INITIAL_CLAIMS.find((c) => c.id === claimId);
+  if (targetClaim) {
+    targetClaim.documents = [newDoc, ...targetClaim.documents.filter((d) => d.id !== newDoc.id)];
+  }
+
   // Record DPDP Act Audit Event
   await recordAuditLog({
     actorId: session.userId,
@@ -117,5 +124,82 @@ export async function uploadDocumentAction(
     success: true,
     statusCode: 200,
     document: newDoc,
+  };
+}
+
+export interface SlotActionResult {
+  success: boolean;
+  statusCode: number;
+  error?: string;
+}
+
+/**
+ * Persists document slot assignment to in-memory store and live PostgreSQL database.
+ * Records an immutable DPDP Act audit entry.
+ */
+export async function slotDocumentAction(params: {
+  claimId: string;
+  docId: string;
+  targetSlotId?: string | null;
+  slotState: "UNSORTED" | "AI_SUGGESTED" | "CONFIRMED" | "MANUAL";
+}): Promise<SlotActionResult> {
+  // 1. Enforce Server-Side RBAC: Desk staff only
+  let session;
+  try {
+    session = await requireAuth({ allowedRoles: ["EXECUTIVE", "DESK_HEAD"] });
+  } catch (err) {
+    if (err instanceof RbacError) {
+      return { success: false, statusCode: err.statusCode, error: err.message };
+    }
+    return { success: false, statusCode: 403, error: "Unauthorized operation." };
+  }
+
+  // 2. Persist in memory store
+  const claim = INITIAL_CLAIMS.find((c) => c.id === params.claimId);
+  let fileName = "";
+  if (claim) {
+    const doc = claim.documents.find((d) => d.id === params.docId);
+    if (doc) {
+      fileName = doc.fileName;
+      const prevDocType = doc.docTypeId;
+      const prevSlotState = doc.slotState;
+
+      doc.docTypeId = params.targetSlotId ?? null;
+      doc.slotState = params.slotState;
+
+      // 3. Record DPDP Act Audit Event
+      await recordAuditLog({
+        actorId: session.userId,
+        actorName: session.name,
+        actorRole: session.role,
+        action: "SLOT_DOC",
+        entityType: "ClaimDoc",
+        entityId: params.docId,
+        claimId: params.claimId,
+        before: { docTypeId: prevDocType, slotState: prevSlotState },
+        after: { docTypeId: doc.docTypeId, slotState: doc.slotState },
+        reason: params.targetSlotId
+          ? `Document slotted to checklist slot '${params.targetSlotId}' (${params.slotState})`
+          : `Document unslotted and returned to Unsorted Tray`,
+      });
+    }
+  }
+
+  // 4. Persist to PostgreSQL if connected
+  try {
+    await prisma.claimDocument.update({
+      where: { id: params.docId },
+      data: {
+        slotTypeId: params.targetSlotId ?? null,
+        slotState: params.slotState,
+      },
+    });
+  } catch {
+    // In-memory fallback
+  }
+
+  return {
+    success: true,
+    statusCode: 200,
   };
 }

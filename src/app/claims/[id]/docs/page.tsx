@@ -22,7 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
-import { INITIAL_CLAIMS, MockClaim } from "@/lib/mock-data";
+import { INITIAL_CLAIMS, MockClaim, ClaimDoc } from "@/lib/mock-data";
 import { SlottingStation } from "@/components/SlottingStation";
 import { dispatchClaimAction } from "@/app/actions/claims";
 import { getCurrentSessionAction } from "@/app/actions/auth";
@@ -42,6 +42,7 @@ export default function ClaimDetailPage({ params }: PageProps) {
     INITIAL_CLAIMS.find((c) => c.id === claimId) || INITIAL_CLAIMS[0];
 
   const [activeTab, setActiveTab] = useState<"SLOTTING" | "PRE_AUTH" | "QUERY" | "AUDIT">("SLOTTING");
+  const [documents, setDocuments] = useState<ClaimDoc[]>(claim.documents);
   const [fields, setFields] = useState(claim.preAuthFields);
   const [leaseSeconds, setLeaseSeconds] = useState(840); // 14 mins left
   const [isDispatched, setIsDispatched] = useState(claim.status === "PRE_AUTH_SENT");
@@ -154,6 +155,11 @@ export default function ClaimDetailPage({ params }: PageProps) {
         clientVersion: currentVersion,
         overrideReason:
           override || (overrideReason.trim().length >= 10 ? overrideReason : undefined),
+        clientDocuments: documents.map((d) => ({
+          id: d.id,
+          docTypeId: d.docTypeId,
+          slotState: d.slotState,
+        })),
       });
 
       if (!res.success) {
@@ -410,16 +416,17 @@ export default function ClaimDetailPage({ params }: PageProps) {
       </div>
 
       {/* Tab 1: Slotting Station */}
-      {activeTab === "SLOTTING" && (
+      <div className={activeTab === "SLOTTING" ? "block" : "hidden"}>
         <SlottingStation
           claimId={claim.id}
-          initialDocuments={claim.documents}
+          documents={documents}
+          onDocumentsChange={setDocuments}
           requiredSlots={requiredSlots}
         />
-      )}
+      </div>
 
       {/* Tab 2: Pre-Auth Field Extraction with Provenance */}
-      {activeTab === "PRE_AUTH" && (
+      <div className={activeTab === "PRE_AUTH" ? "block" : "hidden"}>
         <div className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-slate-100">
             <div>
@@ -474,45 +481,47 @@ export default function ClaimDetailPage({ params }: PageProps) {
             ))}
           </div>
         </div>
-      )}
+      </div>
 
       {/* Tab 3: TPA Query Drawer */}
-      {activeTab === "QUERY" && claim.query && (
-        <div className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+      {claim.query && (
+        <div className={activeTab === "QUERY" ? "block" : "hidden"}>
+          <div className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div>
+                <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                  Inbound TPA Query Ticket
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Payer: {claim.payerName} · Received via Inbound Email
+                </p>
+              </div>
+              <div className="inline-flex items-center text-xs font-mono font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded border border-amber-200">
+                <Clock className="w-3.5 h-3.5 mr-1 animate-pulse" />
+                Deadline: 2h 18m Remaining (Same-Day Target)
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-lg bg-blue-50/50 border border-blue-200 space-y-1.5">
+              <div className="text-xs font-bold text-blue-900 flex items-center">
+                <Sparkles className="w-3.5 h-3.5 mr-1 text-blue-600" />
+                AI Summary of Requested Documents
+              </div>
+              <p className="text-xs text-blue-800">{claim.query.aiSummary}</p>
+            </div>
+
             <div>
-              <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                Inbound TPA Query Ticket
-              </h2>
-              <p className="text-[11px] text-slate-500">
-                Payer: {claim.payerName} · Received via Inbound Email
-              </p>
-            </div>
-            <div className="inline-flex items-center text-xs font-mono font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded border border-amber-200">
-              <Clock className="w-3.5 h-3.5 mr-1 animate-pulse" />
-              Deadline: 2h 18m Remaining (Same-Day Target)
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-lg bg-blue-50/50 border border-blue-200 space-y-1.5">
-            <div className="text-xs font-bold text-blue-900 flex items-center">
-              <Sparkles className="w-3.5 h-3.5 mr-1 text-blue-600" />
-              AI Summary of Requested Documents
-            </div>
-            <p className="text-xs text-blue-800">{claim.query.aiSummary}</p>
-          </div>
-
-          <div>
-            <div className="text-xs font-bold text-slate-900 mb-1.5">Raw Inbound Email Text:</div>
-            <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-mono text-slate-700 whitespace-pre-wrap leading-relaxed">
-              {claim.query.rawBody}
+              <div className="text-xs font-bold text-slate-900 mb-1.5">Raw Inbound Email Text:</div>
+              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-mono text-slate-700 whitespace-pre-wrap leading-relaxed">
+                {claim.query.rawBody}
+              </div>
             </div>
           </div>
         </div>
       )}
 
       {/* Tab 4: DPDP Act 2023 Audit Trail */}
-      {activeTab === "AUDIT" && (
+      <div className={activeTab === "AUDIT" ? "block" : "hidden"}>
         <div className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
             <div>
@@ -612,7 +621,7 @@ export default function ClaimDetailPage({ params }: PageProps) {
             </table>
           </div>
         </div>
-      )}
+      </div>
 
       {/* Desk Head Gap Override Modal */}
       {showOverrideModal && (
