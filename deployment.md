@@ -1,53 +1,57 @@
 # Cashless Claims OS — Deployment & Reviewer Evaluation Guide
 
-> Autonomous Document Checklist & Cashless Claims Management Operating System for Company A (180-Bed Hospital, Nashik, India).
+> **Project**: Autonomous Document Checklist & Cashless Claims Management OS for Company A (180-Bed Hospital, Nashik, India)  
+> **GitHub Repository**: [https://github.com/Harshit2546/hospital_tpa_system](https://github.com/Harshit2546/hospital_tpa_system)
 
 ---
 
-## 1. Quickstart: 1-Command Docker Deployment (Recommended)
+## 1. How to Run Locally (Step by Step)
 
-The system is fully containerized with automated database schema push and clinical data seeding on startup. **Zero external cloud keys or cloud databases are required for evaluation.**
+The system is engineered for zero-friction evaluation. **No external cloud credentials, API keys, or external databases are required to run and evaluate the full application locally.**
 
-### Prerequisites
-- Docker Engine 24+ and Docker Compose v2.
+### Option A: 1-Command Docker Compose Startup (Recommended)
 
-### Step 1: Clone & Launch
+#### Prerequisites
+- Docker Engine 24+ and Docker Compose v2
+
+#### Step 1: Clone the Repository
 ```bash
 git clone https://github.com/Harshit2546/hospital_tpa_system.git
 cd hospital_tpa_system
-docker compose up --build
 ```
 
-### Step 2: Open in Browser
-Once the container logs show `Ready in ...ms`, navigate to:
-**[http://localhost:3000](http://localhost:3000)**
+#### Step 2: Build & Launch Containers
+```bash
+docker compose up --build
+```
+*(This automatically starts PostgreSQL 16 Alpine, pushes the Prisma relational schema, seeds the 3 benchmark clinical claims, mounts the co-located `pgdata` and `docdata` volumes, and starts the Next.js 15 server).*
 
-> **Zero State Drift**: PostgreSQL data (`pgdata`) and uploaded document binaries (`docdata`) are co-located in shared Docker volumes. Stopping containers (`docker compose down`) preserves data. To completely wipe state and re-seed from scratch, run `docker compose down -v`.
+#### Step 3: Open the Application
+Navigate to **[http://localhost:3000](http://localhost:3000)** in your browser.
+
+> **Resetting State**: Stopping containers with `docker compose down` preserves database and document volume state. To wipe all state and re-seed from scratch, run `docker compose down -v`.
 
 ---
 
-## 2. Bare-Metal Local Execution (Alternative)
+### Option B: Bare-Metal Local Execution (Without Docker)
 
-If evaluating natively on macOS / Linux / Windows without Docker:
+#### Prerequisites
+- Node.js 18.18+ or 20+ and npm 9+
+- *(Optional)* Local PostgreSQL 16 instance (if omitted, the application automatically runs in resilient In-Memory Clinical Fallback Mode).
 
-### Prerequisites
-- Node.js 18.18+ or 20+
-- npm 9+
-- (Optional) Local PostgreSQL instance
-
-### Step 1: Install Dependencies
+#### Step 1: Install Dependencies
 ```bash
+git clone https://github.com/Harshit2546/hospital_tpa_system.git
+cd hospital_tpa_system
 npm install
 ```
 
-### Step 2: Configure Environment
-Copy the example environment file:
+#### Step 2: Configure Environment File
 ```bash
 cp .env.example .env.local
 ```
-*(If no PostgreSQL URL is provided, the system operates seamlessly with in-memory clinical fallback data and displays a non-intrusive offline status banner).*
 
-### Step 3: Run the Development Server
+#### Step 3: Start the Development Server
 ```bash
 npm run dev
 ```
@@ -55,102 +59,76 @@ Open **[http://localhost:3000](http://localhost:3000)** in your browser.
 
 ---
 
-## 3. Environment Variables Reference
+## 2. How It Is Deployed & Environment Variables (Names Only)
 
-| Variable | Description | Default | Required for Review |
+### Deployment Architecture
+- **Containerized Runtime**: Multi-stage `Dockerfile` (Node 20 Alpine) orchestrated via `docker-compose.yml` alongside `postgres:16-alpine`.
+- **Startup Orchestration**: `docker-entrypoint.sh` executes `npx prisma db push --skip-generate`, verifies storage volume mount permissions, and boots the Next.js server.
+- **DPDP Act 2023 Data Residency**: In production cloud deployments, the application container, PostgreSQL database (Amazon RDS), and binary document store (Amazon S3) are pinned strictly to the **AWS Mumbai Region (`ap-south-1`)** so patient Protected Health Information (PHI) never leaves Indian jurisdiction.
+- **Co-Located Volume Lifecycle**: Database records (`pgdata`) and uploaded PDFs (`docdata`) share the same lifecycle to eliminate state drift between document metadata and physical files.
+
+### Environment Variables Required (Names Only — Values Omitted)
+
+Per security best practices, **only variable names and their architectural roles** are listed below (never secret values):
+
+| Environment Variable Name | Architectural Scope | Purpose | Required for Local Review? |
 | :--- | :--- | :--- | :--- |
-| `DATABASE_URL` | PostgreSQL connection string | `postgresql://tpa_admin:tpa_secure_pass_2026@localhost:5432/tpa_claims_db` | No (in-memory fallback active) |
-| `STORAGE_DRIVER` | Document storage adapter: `local` or `s3` | `local` | No (`local` creates zero cloud friction) |
-| `LOCAL_STORAGE_DIR` | Local filesystem path for stored PDFs | `./storage/documents` | No |
-| `SESSION_PASSWORD` | Cryptographic secret for iron-session (AES-256-GCM) | `complex_hospital_tpa_secret_passphrase_at_least_32_chars_2026` | No |
-| `AI_BASE_URL` | OpenAI-compatible endpoint for local/cloud LLM | `https://generativelanguage.googleapis.com/v1beta/openai/` | No (deterministic fallback active) |
-| `AI_API_KEY` | Bearer token / API key for vision perception | *(Empty)* | No |
-| `AI_MODEL` | Target vision model name | `gemini-2.5-flash` | No |
-| `AWS_REGION` | AWS S3 Region for production archival | `ap-south-1` (Mumbai) | No (Production only) |
-| `AWS_BUCKET_NAME` | S3 bucket name for production storage | *(Empty)* | No (Production only) |
+| `DATABASE_URL` | Database (Prisma ORM) | PostgreSQL connection URI for relational persistence | Optional (auto-falls back to in-memory store) |
+| `SESSION_PASSWORD` | Auth & RBAC (`iron-session`) | Secret passphrase used to seal HTTP-only AES-256-GCM session cookies | Optional (dev fallback active locally) |
+| `SESSION_SECRET` | Auth & RBAC (Alias) | Optional alias for session encryption key | Optional |
+| `STORAGE_DRIVER` | Object Storage Adapter | Selects binary storage backend (`local` filesystem vs `s3` cloud) | Optional (defaults to local volume) |
+| `LOCAL_STORAGE_DIR` | Object Storage Adapter | Directory path for local Docker volume PDF storage | Optional |
+| `AWS_REGION` | Cloud Storage (DPDP India) | Target AWS region for S3 clinical document archival | Production S3 only |
+| `AWS_S3_BUCKET` | Cloud Storage (DPDP India) | Target S3 bucket identifier for encrypted medical PDFs | Production S3 only |
+| `AWS_ACCESS_KEY_ID` | Cloud Storage IAM | IAM access key identifier for S3 object operations | Production S3 only |
+| `AWS_SECRET_ACCESS_KEY` | Cloud Storage IAM | IAM secret key for S3 object operations | Production S3 only |
+| `AI_BASE_URL` | Multimodal Perception | OpenAI-compatible `/v1/chat/completions` base URL (supports Ollama, vLLM, Gemini, OpenAI) | Optional (deterministic fallback active) |
+| `AI_API_KEY` | Multimodal Perception | Bearer credential for external vision/LLM inference provider | Optional (deterministic fallback active) |
+| `AI_MODEL` | Multimodal Perception | Target multimodal model identifier for OCR & clinical field extraction | Optional |
 
 ---
 
-## 4. Reviewer Personas & Demo Credentials
+## 3. Demo Login Details for the Reviewer
 
-Switch between operational roles directly from the role badge in the top navigation bar or authenticate with these demo personas:
+The application features an instant **Server-Side RBAC Persona Switcher** in the top navigation bar (top-right corner) that seals an encrypted `iron-session` cookie (`AES-256-GCM`), plus a dedicated **Doctor Mobile PIN Portal**:
 
-| Role | Persona Name | Email / Identifier | Purpose |
+| Role / Persona | Name | How to Authenticate / Switch | Capabilities & Access Level |
 | :--- | :--- | :--- | :--- |
-| **Insurance Desk Executive** | Pooja Kulkarni | `pooja.executive@hospital.com` | Day-to-day document slotting, dropzone uploads, and gap resolution. |
-| **Insurance Desk Head** | Ramesh Iyer | `ramesh.head@hospital.com` | Payer escalation, SLA tracking, and audit log inspection. |
-| **Treating Surgeon** | Dr. A. K. Singh | PIN: `4491` | High-security, single-use mobile pre-auth authorization. |
+| **Insurance Desk Executive** *(Default)* | **Pooja Kulkarni** | Click **`Desk Exec`** in the top-right Navbar | Upload PDFs, drag-and-drop documents into checklist slots, verify OCR fields, draft TPA query replies. **Blocked (`HTTP 403`)** from final pre-auth dispatch or gap overrides. |
+| **Insurance Desk Head** *(Final Approver)* | **Ramesh Iyer** | Click **`Desk Head`** in the top-right Navbar | Full executive capabilities **plus** exclusive authority to sign & dispatch pre-auth packages (`HTTP 200`), authorize emergency clinical gap overrides (requires $\ge 10$-char rationale), and freeze SHA-256 `RuleSnapshot` hashes. |
+| **Treating Surgeon** *(Mobile Sign-Off)* | **Dr. Rajesh Deshmukh** *(MS, General Surgery)* | Open **[http://localhost:3000/doctor/sign/demo-token](http://localhost:3000/doctor/sign/demo-token)** and enter 4-Digit PIN: **`4829`** | Single-use 24-hour mobile portal to review provisional diagnosis and digitally sign clinical notes. Enforces a 5-attempt brute-force lockout (`HTTP 429`). |
 
 ---
 
-## 5. Key Reviewer Walkthrough Journeys
+## 4. Reviewer Walkthrough Checklist (5-Minute Evaluation)
 
-### Journey A: Benchmark Claim 1 — Laparoscopic Cholecystectomy (Star Health)
-- **URL**: [http://localhost:3000/claims/clm-001/docs](http://localhost:3000/claims/clm-001/docs)
-- **Clinical Scenario**: Planned cholecystectomy for acute cholecystitis.
-- **Workflow to Test**:
-  1. Inspect the **Unsorted Documents Tray** on the left.
-  2. Click any document name (e.g., `usg_abdomen_pelvis.pdf`) to open the **In-App PDF Previewer** modal and review OCR provenance.
-  3. Drag `usg_abdomen_pelvis.pdf` and drop it onto the **Ultrasound Abdomen & Pelvis** slot.
-  4. Notice the **Deterministic Gap Indicator** immediately changes from Amber to Green.
-  5. Drag government ID to the ID proof slot and confirm pre-auth fields.
-  6. Click **Confirm & Lock Dispatch** — witness the Zero-LLM Gatekeeper freeze the `RuleSnapshot` with SHA-256 verification.
-  7. Click **Download Pre-Auth Docket (PDF)** to open and inspect the compiled multi-page submission package with clinical cover sheet and digital seal.
-  8. Switch to the **DPDP Audit Trail** tab to observe the immutable chronological ledger of all uploads, views, and dispatches.
-
-### Journey B: Benchmark Claim 2 — Dengue Fever Recency Cutoff (HDFC ERGO)
-- **URL**: [http://localhost:3000/claims/clm-002/docs](http://localhost:3000/claims/clm-002/docs)
-- **Clinical Scenario**: Medical admission for dengue with severe thrombocytopenia.
-- **Workflow to Test**:
-  1. Inspect the Platelet Count report dated 28 hours ago.
-  2. Notice the gap engine triggers `RECENCY_EXCEEDED` (HDFC ERGO requires a platelet count $<24$ hours old before approving admission).
-  3. Upload a fresh repeat lab report using the **Drag-and-Drop Upload Dropzone**.
-  4. Slot the fresh report to satisfy the 24-hour recency requirement.
-
-### Journey C: Benchmark Claim 3 — Total Knee Replacement & Doctor Sign-Off
-- **URL**: [http://localhost:3000/claims/clm-003/docs](http://localhost:3000/claims/clm-003/docs)
-- **Clinical Scenario**: Orthopedic surgery requiring implant barcode sticker and treating surgeon sign-off.
-- **Workflow to Test**:
-  1. Slot the implant sticker and surgical notes.
-  2. Notice the requirement for treating doctor authorization.
-  3. Access the **Mobile Doctor Link**: [http://localhost:3000/doctor/sign/tok-dr-singh-9921](http://localhost:3000/doctor/sign/tok-dr-singh-9921).
-  4. Enter doctor PIN `4491`.
-  5. Digitally authorize the clinical summary. The pre-auth bundle unlocks immediately.
-
-### Journey D: Scope Inheritance Rules Matrix
-- **URL**: [http://localhost:3000/admin/rules](http://localhost:3000/admin/rules)
-- **Workflow to Test**:
-  1. Review the 4-tier inheritance hierarchy: P1 (Payer + Procedure) > P2 (Payer) > P3 (Procedure) > P4 (Global).
-  2. Test the **WYSIWYG Checklist Simulator** on the right side: change Payer and Procedure dropdowns to observe dynamic requirement recalculations in real time.
+1. **Claims Operations Hub (`/claims`)**:
+   - View the 3 seeded benchmark claims, financial denial-prevention telemetry (**₹1,36,000** at-risk value protected), dual SLA clocks (Hospital Delay vs. Payer Latency), and DPDP India (`ap-south-1`) residency badge.
+2. **Journey A — Laparoscopic Cholecystectomy (`/claims/claim-1/docs`)**:
+   - Click `usg_abdomen_pelvis.pdf` in the **Unsorted Tray** to open the **In-App Clinical PDF Previewer** with OCR snippet provenance.
+   - Drag `usg_abdomen_pelvis.pdf` into the **Ultrasound Abdomen** slot (or test the **Zero-LLM Gatekeeper** by switching to **Desk Head** in the Navbar and clicking **Desk Head Sign & Dispatch** to trigger the **Gap Override Modal**).
+   - Once dispatched, click **Download Pre-Auth Docket (PDF)** to inspect the stitched multi-page PDF package with Hospital Cover Sheet and SHA-256 digital seal.
+   - Click the **DPDP Audit Trail** tab to inspect the append-only statutory ledger.
+3. **Journey B — Dengue Fever 24-Hour Recency Cutoff (`/claims/claim-2/docs`)**:
+   - Observe the deterministic `STALE` gap flag on the 30-hour-old Platelet Count report (`maxAgeHours: 24`).
+4. **Scope Inheritance Rules Matrix (`/admin/rules`)**:
+   - Test the live **WYSIWYG Checklist Simulator** across `P1 (Payer + Procedure) > P2 (Payer) > P3 (Procedure) > P4 (Global)`.
+5. **TPA Query Inbox (`/queries`)**:
+   - Inspect the urgency-sorted query ticket and AI-assisted reply drafter.
+6. **Doctor Mobile Sign-Off (`/doctor/sign/demo-token`)**:
+   - Enter PIN **`4829`** to digitally sign the surgical justification note.
 
 ---
 
-## 6. Test Suite & Verification
+## 5. Automated Verification Commands
 
-### Run Automated Unit Tests (Vitest)
-Execute all 58 deterministic unit tests (rules engine, gap detection, SLA dual-clock, doctor link security, file pipeline magic-bytes, storage adapter, multimodal vision extractor, server-side RBAC session management, pre-auth docket stitcher, and DPDP audit logging):
 ```bash
+# 1. Run 58 Deterministic Unit Tests (Vitest, <1 second)
 npm test
-```
-*Expected Result*: **11 test suites passed, 58 tests passed in <1s**.
 
-### Run Automated End-to-End Browser Tests (Playwright)
-Execute the full browser journey suite in headless Chromium (tests automatic Next.js server boot, in-app PDF preview modal, Desk Head gap override with clinical justification, pre-auth docket PDF download, DPDP audit trail, doctor mobile PIN verification, and scope inheritance simulation):
-```bash
+# 2. Run 7 End-to-End Browser Tests (Playwright Chromium)
 npm run test:e2e
-```
-*Expected Result*: **5 test suites passed, 7/7 tests passed in ~11s**.
 
-### Verify Production Build
-```bash
+# 3. Verify Production Build & Type Safety
 npm run build
 ```
-*Expected Result*: Zero TypeScript errors, zero lint warnings, all routes successfully statically optimized or server-rendered.
-
----
-
-## 7. Compliance & Production Readiness
-
-- **DPDP Act 2023 Compliance**: In production, all document storage targets AWS Mumbai (`ap-south-1`). Document access uses signed URLs with 15-minute expirations.
-- **Audit Immutability**: All dispatches generate a frozen, SHA-256 digested `RuleSnapshot` preserving exact checklist requirements at the moment of submission.
-- **Zero-LLM Gatekeeper**: Generative AI models are strictly restricted to perception (transcription and keyword spotting). Pre-auth dispatch gating is 100% deterministic TypeScript (HTTP 422 on missing documents).
